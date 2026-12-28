@@ -31,7 +31,7 @@ export function createSmoke(places, uTime, atmosphere) {
       uniform vec3 uSunColor, uSkyTop; uniform float uStrength, uAmbient, uTime; varying vec2 vAt; varying float vAge, vLuck;
       ${DETAIL_GLSL}
       void main() {
-        float body = 1.0 - smoothstep(0.15, 1.0, length(vAt) + (fbm(vAt * 1.6 + vLuck * 3.0 + uTime * 0.05) - 0.5) * 1.5), a = body * smoothstep(0.0, 0.08, vAge) * pow(1.0 - vAge, 1.6) * 0.42;
+        float body = 1.0 - smoothstep(0.15, 1.0, length(vAt) + (fbm(vAt * 1.6 + vLuck * 3.0 + uTime * 0.05) - 0.5) * 1.5), a = body * smoothstep(0.0, 0.08, vAge) * pow(max(1.0 - vAge, 0.0), 1.6) * 0.42;
         if (a < 0.004) discard;
         gl_FragColor = vec4(vec3(0.62, 0.62, 0.64) * (uSunColor * uStrength * 0.17 * (0.75 + vAt.y * 0.25) + uSkyTop * uAmbient * 0.75), a);
         #include <tonemapping_fragment>
@@ -57,7 +57,7 @@ export function createFlames(places, uTime) {
       ${DETAIL_GLSL}
       void main() {
         vec2 q = vec2(vAt.x * 1.1 + vLuck * 3.0, vAt.y * 1.5 - uTime * 1.5); float lick = fbm(q) - 0.5, x = vAt.x + (fbm(q * 0.6 + 5.0) - 0.5) * 1.6 * vAt.y;
-        float wide = 1.55 * sqrt(vAt.y + 0.04) * (1.0 - vAt.y), heat = (1.0 - abs(x) / max(wide, 0.02)) * 1.15 + lick * 1.5 - vAt.y * 0.35;
+        float wide = 1.55 * sqrt(max(vAt.y + 0.04, 0.0)) * (1.0 - vAt.y), heat = (1.0 - abs(x) / max(wide, 0.02)) * 1.15 + lick * 1.5 - vAt.y * 0.35;
         if (heat < 0.02) discard;
         gl_FragColor = vec4(mix(mix(vec3(0.9, 0.08, 0.01), vec3(2.6, 0.72, 0.08), smoothstep(0.05, 0.45, heat)), vec3(3.4, 2.1, 0.75), smoothstep(0.45, 1.0, heat)), smoothstep(0.02, 0.30, heat) * 0.75);
         #include <tonemapping_fragment>

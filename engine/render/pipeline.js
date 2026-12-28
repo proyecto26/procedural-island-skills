@@ -31,7 +31,7 @@ const AO = (samples) => /* glsl */ `
       vec2 step = vec2(cos(a), sin(a)) * sqrt(k) * min(radius * uScale / -p.z, 0.25) * vec2(uTexel.x / uTexel.y, 1.0), uv = vUv + step;
       vec3 v = at(uv) - p; float dist = length(v), above = max(0.0, dot(n, v) / (dist + 1e-4) - 0.10), near = ebb(1.0, 0.0, dist / (radius * 1.4));
       sum += above * near * mix(1.25, 1.0, wide);
-      glow += min(texture2D(tColor, uv).rgb, vec3(3.0)) * above * near;
+      glow += clamp(texture2D(tColor, uv).rgb, 0.0, 3.0) * above * near;
     }
     gl_FragColor = vec4(glow / float(${samples}), clamp(1.0 - 2.1 * sum / float(${samples}), 0.0, 1.0));
   }`;
@@ -71,7 +71,7 @@ const BLUR = /* glsl */ `
 /** The scene without water, with its distance from the camera beside the colour. Water bends and mirrors this. */
 const BEHIND = /* glsl */ `
   uniform sampler2D tColor, tDepth; uniform mat4 uInverse; varying vec2 vUv;
-  void main() { vec4 p = uInverse * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2.0 - 1.0, 1.0); gl_FragColor = vec4(texture2D(tColor, vUv).rgb, min(-p.z / p.w, 60000.0)); }`;
+  void main() { vec4 p = uInverse * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2.0 - 1.0, 1.0); gl_FragColor = vec4(clamp(texture2D(tColor, vUv).rgb, 0.0, 1000.0), min(-p.z / p.w, 60000.0)); }`;
 
 /** Adds what the picture of the scene lacks: shade in corners, light thrown between surfaces, up to `lamps` lamps, haze and shafts of sun. */
 const LIGHT = (lamps) => /* glsl */ `
@@ -79,7 +79,7 @@ const LIGHT = (lamps) => /* glsl */ `
   ${VIEW_GLSL}
   ${AIR_GLSL}
   void main() {
-    vec4 seen = texture2D(tColor, vUv); vec3 c = seen.rgb; float z = texture2D(tDepth, vUv).r, thin = clamp(2.0 - 2.0 * seen.a, 0.0, 1.0);
+    vec4 seen = texture2D(tColor, vUv); vec3 c = clamp(seen.rgb, 0.0, 1000.0); float z = texture2D(tDepth, vUv).r, thin = clamp(2.0 - 2.0 * seen.a, 0.0, 1.0);
     vec3 v = at(vUv), eye = uCamera[3].xyz, dir = normalize(mat3(uCamera) * v), world = eye + mat3(uCamera) * v; float dist = length(v);
     if (z < 1.0) {
       vec4 around = texture2D(tAO, vUv); float ao = around.a, bright = dot(c, vec3(0.2126, 0.7152, 0.0722)); vec3 hue = c / (max(c.r, max(c.g, c.b)) + mix(0.05, 0.012, thin));
@@ -95,11 +95,12 @@ const LIGHT = (lamps) => /* glsl */ `
     }
     vec3 level = normalize(vec3(dir.x, max(dir.y, 0.0) * 0.4, dir.z));
     if (z < 1.0) c = mix(c, air(level), 1.0 - exp(-dist * uDensity * (0.25 + 0.75 * exp(-max(world.y, 0.0) * 0.012))));
-    float toward = pow(dot(dir, uSunDir) * 0.5 + 0.5, 7.0);
+    float toward = pow(max(dot(dir, uSunDir) * 0.5 + 0.5, 0.0), 7.0);
     c += uSunColor * texture2D(tMist, vUv).r * uShafts * uStrength * (0.12 + toward * 0.95);
     // A halo around each lamp: the light it leaves in the air on the way to the eye. The walls of a room are in front of all of it.
     if (uNight > 0.1 && (seen.a < 1.5 || uInside < 0.5)) for (int i = 0; i < ${lamps}; i++) { if (i >= uLit) break; vec3 to = uLamps[i].xyz - eye; float t = clamp(dot(to, dir), 0.0, dist); vec3 gap = to - dir * t; c += vec3(1.0, 0.55, 0.22) * 0.045 * uNight / (0.05 + dot(gap, gap) * 1.6) * ebb(9.0, 0.0, length(gap)) * smoothstep(0.0, 4.0, t) * step(length(to) - 0.6, dist); }
-    gl_FragColor = vec4(c, 1.0);
+    // One broken pixel is a dot that nobody sees. Bloom would spread it over blocks of the picture.
+    gl_FragColor = vec4(clamp(c, 0.0, 1000.0), 1.0);
   }`;
 
 const FINAL = /* glsl */ `${EBB_GLSL}

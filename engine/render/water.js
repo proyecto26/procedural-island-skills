@@ -120,7 +120,7 @@ const WATER_GLSL = /* glsl */ `
   vec4 shadeWater(vec3 p, vec3 n, float depth, float clear, float foam) {
     vec3 view = cameraPosition - p; float dist = length(view), far = smoothstep(30.0, 320.0, dist); view /= dist;
     // Far away the ripples are smaller than a pixel. What is left of them: a duller mirror that shows the sky higher up, where it is bluer.
-    float fresnel = (0.02 + 0.98 * pow(1.0 - max(dot(n, view), 0.0), 5.0)) * mix(1.0, 0.50, far), alpha = 1.0;
+    float fresnel = (0.02 + 0.98 * pow(clamp(1.0 - dot(n, view), 0.0, 1.0), 5.0)) * mix(1.0, 0.50, far), alpha = 1.0;
     vec3 ray = reflect(-view, n); ray.y = abs(ray.y) + 0.38 * far; ray = normalize(ray);
     vec3 sky = ${'${SKY}'}, body;
     // The light that falls on the water, and on the foam that floats on it.
@@ -131,7 +131,8 @@ const WATER_GLSL = /* glsl */ `
     open *= cloudShade(p);
     vec3 light = uSunColor * uStrength * 0.25 * open * (0.4 + 0.6 * uSunDir.y) + mix(uHorizon, uSkyTop, 0.5) * uAmbient * 0.85, tint = mix(uShallow, uDeep, 1.0 - exp(-depth * 0.35 / clear)) * light;
     #ifdef BEHIND
-      vec2 uv = gl_FragCoord.xy / uPixels; float own = -(viewMatrix * vec4(p, 1.0)).z;
+      // On the edge of a triangle seen from the side, the place of a smoothed pixel can lie outside it, even behind the eye. Without the limit one such pixel would be infinitely bright.
+      vec2 uv = gl_FragCoord.xy / uPixels; float own = max(-(viewMatrix * vec4(p, 1.0)).z, 0.05);
       vec2 bend = (viewMatrix * vec4(n.x, 0.0, n.z, 0.0)).xy * min(depth, 1.2) * 0.55 / max(own, 1.0);
       vec4 below = texture2D(uBehind, uv + bend);
       if (below.a < own) below = texture2D(uBehind, uv); // the bent ray hit something in front of the water
@@ -157,7 +158,7 @@ const WATER_GLSL = /* glsl */ `
     vec3 white = uSunColor * uStrength * 0.25 * open * clamp((dot(n, uSunDir) + 0.35) / 1.35, 0.0, 1.0) + mix(uHorizon, uSkyTop, 0.5) * uAmbient * (0.55 + 0.35 * n.y);
     color = mix(color, vec3(0.84, 0.90, 0.91) * white, foam);
     #ifndef BEHIND
-      color = mix(color, air(normalize(vec3(-view.x, 0.0, -view.z))), 1.0 - exp(-dist * 0.0007));
+      color = mix(color, air(normalize(vec3(-view.x, 0.0001, -view.z))), 1.0 - exp(-dist * 0.0007));
     #endif
     return vec4(color, alpha);
   }
