@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Procedural islands, each grown from a number</title>
+  <meta name="description" content="Visit islands that grow in your browser from a number: turn them, walk into the houses, follow the whale. Made by code with three.js, without models or image files.">
+  <link rel="canonical" href="https://proyecto26.com/procedural-island-skills/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Procedural Island Skills">
+  <meta property="og:title" content="Procedural islands, each grown from a number">
+  <meta property="og:description" content="Turn them, walk into the houses, follow the whale. Every island is made by code in your browser, and the same number always brings back the same one.">
+  <meta property="og:url" content="https://proyecto26.com/procedural-island-skills/">
+  <meta property="og:image" content="https://proyecto26.com/procedural-island-skills/pictures/card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A village of timber houses by the sea, with its name, Village 26, standing in the water behind it">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0c3340">
+  <link rel="icon" href="icon.png" sizes="180x180" type="image/png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": { "three": "./three/three.module.min.js", "three/addons/": "./three/addons/" } }</script>
+  <!-- files: tools/update.mjs writes this list -->
+  <link rel="modulepreload" href="page.js">
+  <link rel="modulepreload" href="three/three.module.min.js">
+  <link rel="modulepreload" href="cover.js">
+  <link rel="modulepreload" href="engine/core/random.js">
+  <link rel="modulepreload" href="engine/core/math.js">
+  <link rel="modulepreload" href="engine/world/generate.js">
+  <link rel="modulepreload" href="engine/core/route.js">
+  <link rel="modulepreload" href="engine/build/plans.js">
+  <link rel="modulepreload" href="engine/build/styles.js">
+  <link rel="modulepreload" href="engine/world/terrain.js">
+  <link rel="modulepreload" href="engine/world/bridges.js">
+  <link rel="modulepreload" href="engine/world/river.js">
+  <link rel="modulepreload" href="engine/world/recipes.js">
+  <link rel="modulepreload" href="engine/world/props.js">
+  <link rel="modulepreload" href="engine/world/validate.js">
+  <link rel="modulepreload" href="engine/world/walk.js">
+  <link rel="modulepreload" href="engine/build/rooms.js">
+  <link rel="modulepreload" href="engine/world/whale.js">
+  <link rel="modulepreload" href="stick.js">
+  <link rel="modulepreload" href="viewer.js">
+  <link rel="modulepreload" href="three/addons/controls/OrbitControls.js">
+  <link rel="modulepreload" href="engine/walk.js">
+  <link rel="modulepreload" href="engine/render/pipeline.js">
+  <link rel="modulepreload" href="three/addons/postprocessing/Pass.js">
+  <link rel="modulepreload" href="three/addons/postprocessing/UnrealBloomPass.js">
+  <link rel="modulepreload" href="three/addons/shaders/CopyShader.js">
+  <link rel="modulepreload" href="three/addons/shaders/LuminosityHighPassShader.js">
+  <link rel="modulepreload" href="engine/render/detail.js">
+  <link rel="modulepreload" href="engine/render/sky.js">
+  <link rel="modulepreload" href="engine/render/water.js">
+  <link rel="modulepreload" href="engine/render/simple.js">
+  <link rel="modulepreload" href="engine/world/build.js">
+  <link rel="modulepreload" href="engine/build/kit.js">
+  <link rel="modulepreload" href="engine/render/surfaces.js">
+  <link rel="modulepreload" href="engine/build/bridges.js">
+  <link rel="modulepreload" href="engine/build/buildings.js">
+  <link rel="modulepreload" href="engine/build/parts.js">
+  <link rel="modulepreload" href="engine/build/interior.js">
+  <link rel="modulepreload" href="engine/render/smoke.js">
+  <link rel="modulepreload" href="engine/build/furniture.js">
+  <link rel="modulepreload" href="engine/build/props.js">
+  <link rel="modulepreload" href="engine/build/stairs.js">
+  <link rel="modulepreload" href="engine/render/ground.js">
+  <link rel="modulepreload" href="engine/render/horizon.js">
+  <link rel="modulepreload" href="engine/render/paving.js">
+  <link rel="modulepreload" href="engine/render/leaves.js">
+  <link rel="modulepreload" href="engine/render/plants.js">
+  <link rel="modulepreload" href="engine/render/trees.js">
+  <link rel="modulepreload" href="engine/render/whale.js">
+  <link rel="modulepreload" href="engine/render/spray.js">
+  <!-- /files -->
+</head>
+<body class="growing" data-mode="air">
+  <main id="stage" tabindex="0" aria-label="The island. Arrow keys turn it and bring it closer.">
+    <div id="fog"></div>
+    <img id="photo" alt="" fetchpriority="high">
+    <h1>Procedural islands</h1>
+    <nav><button type="button" id="get">Get the skill</button><a href="https://github.com/proyecto26/procedural-island-skills">GitHub</a></nav>
+    <p id="caption" role="status"><noscript>This page needs JavaScript to grow its islands.</noscript></p>
+    <div id="stick" aria-hidden="true"><span></span></div>
+  </main>
+
+  <form id="band" inert>
+    <ul id="kinds" aria-label="Kinds of island">
+      <li><button type="button" value="village"><img src="pictures/village-small.webp" alt="" width="128" height="80">Village</button></li>
+      <li><button type="button" value="town"><img src="pictures/town-small.webp" alt="" width="128" height="80">Town</button></li>
+      <li><button type="button" value="alpine"><img src="pictures/alpine-small.webp" alt="" width="128" height="80">Alpine</button></li>
+      <li><button type="button" value="volcanic"><img src="pictures/volcanic-small.webp" alt="" width="128" height="80">Volcanic</button></li>
+    </ul>
+    <div id="number"><label for="seed">Number</label><input id="seed" inputmode="numeric" maxlength="10" autocomplete="off" value="26"><button type="button" id="another">Another<span class="long"> island</span></button></div>
+    <div id="time"><label for="hour">Time of day</label><output for="hour" id="clock"></output><input id="hour" type="range" min="0" max="24" step="0.1" value="15.5"></div>
+    <div id="ways"><button type="button" id="walk" disabled><span class="long">Walk around</span><span class="short">Walk</span></button><button type="button" id="whale" disabled><span class="long">Follow the whale</span><span class="short">Whale</span></button></div>
+  </form>
+  <script>
+    // This runs before page.js has arrived, and page.js uses the first two as well. It comes after the band, which takes some of the picture's room.
+    /** The islands in the small pictures. There are photos of them, to look at until the living one is ready. */
+    const SHOWN = { village: 26, town: 12, alpine: 17, volcanic: 4 };
+    /** The photos come in three shapes. Only a tall picture has room for a name in two lines. */
+    const shapeOf = ({ clientWidth: w, clientHeight: h }) => (w < h * 0.68 ? 'tall' : w < h * 1.5 ? 'square' : 'wide');
+    {
+      const q = new URLSearchParams(location.search), world = q.get('world') || 'village', photo = document.getElementById('photo'), caption = document.getElementById('caption'); let words = 'This is a photo. The living island is growing…';
+      addEventListener('error', (e) => { if (!window.__WORLD__ && (e instanceof ErrorEvent || e.target.type === 'module')) caption.textContent = words = 'The living island could not start: a file did not arrive, or this browser is too old. Load the page again, or open it in a current browser.'; }, true);
+      caption.textContent = 'The living island is growing…';
+      if (Object.keys(SHOWN).includes(world) && (q.get('seed') || `${SHOWN[world]}`) === `${SHOWN[world]}` && !q.has('hour') && !q.has('photo')) {
+        photo.onload = () => { photo.classList.add('ready'); caption.textContent = words; }; photo.src = `pictures/${world}-${shapeOf(photo.parentElement)}.webp`;
+      }
+    }
+  </script>
+  <script nomodule>(function () { var photo = document.getElementById('photo'); photo.onload = function () { photo.className = 'ready'; }; document.getElementById('caption').textContent = 'This browser is too old for the living island. Open the page in a current one.'; })();</script>
+
+  <dialog id="skill" aria-labelledby="skill-title">
+    <h2 id="skill-title" tabindex="-1" autofocus>Grow islands in your own game</h2>
+    <p>Procedural Island Skills teaches Claude Code, Codex and other coding agents to build worlds like these. The three.js engine that draws this page is part of it.</p>
+    <div class="command"><code>npx skills add proyecto26/procedural-island-skills</code><button type="button">Copy</button></div>
+    <p>Then tell your agent what you need:</p>
+    <blockquote>Create a volcanic island with a stone village, and give me three seeds to choose from.</blockquote>
+    <p>In Claude Code you can also install it as a plugin:</p>
+    <div class="command"><code>/plugin marketplace add proyecto26/procedural-island-skills</code><button type="button">Copy</button></div>
+    <div class="command"><code>/plugin install procedural-island-skills</code><button type="button">Copy</button></div>
+    <p>It is free under the MIT license. <a href="https://github.com/proyecto26/procedural-island-skills">Read the guide and the code on GitHub</a>.</p>
+    <form method="dialog"><button>Back to the island</button></form>
+  </dialog>
+  <script src="skill.js" defer></script>
+  <script type="module" src="page.js"></script>
+</body>
+</html>
