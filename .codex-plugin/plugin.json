@@ -1,0 +1,36 @@
+{
+  "name": "procedural-island-skills",
+  "version": "0.1.0",
+  "description": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+  "author": {
+    "name": "Proyecto 26",
+    "url": "https://github.com/proyecto26"
+  },
+  "homepage": "https://github.com/proyecto26/procedural-island-skills",
+  "repository": "https://github.com/proyecto26/procedural-island-skills",
+  "license": "MIT",
+  "keywords": [
+    "threejs",
+    "procedural-generation",
+    "terrain",
+    "island",
+    "world-generation",
+    "game-dev",
+    "webgl",
+    "seed"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Procedural Island Skills",
+    "shortDescription": "Detailed three.js worlds from a recipe and a seed",
+    "longDescription": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+    "developerName": "Proyecto 26",
+    "category": "Productivity",
+    "websiteURL": "https://github.com/proyecto26/procedural-island-skills",
+    "defaultPrompt": [
+      "Create a procedural island with a village for my game",
+      "Add a snowy mountain world with its own seed",
+      "My procedural houses look too simple, add detail"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "procedural-island-skills-marketplace",
+  "interface": {
+    "displayName": "Procedural Island Skills"
+  },
+  "plugins": [
+    {
+      "name": "procedural-island-skills",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
