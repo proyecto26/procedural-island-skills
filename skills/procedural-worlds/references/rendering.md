@@ -52,6 +52,8 @@ In this order: the scene in HDR, the water, occlusion at two scales together wit
 
 While the pipeline draws the scene, the alpha channel says what a surface is: 0.5 for grass and leaves, which lamps light on both sides, 1 for the rest, and 2 for rooms, which the lamps of the street do not reach through the walls. Leave the alpha of your own opaque materials at 1.
 
+The steps that read the picture limit it to values from 0 to 1000. Without that, one broken pixel (infinite or not a number) would turn into a black square, because bloom spreads it. In your own shaders, never divide by a distance that can be 0, nor take `pow` or `sqrt` of a number that can be negative: on the edge of a triangle, smoothed pixels get values from slightly outside it.
+
 ## Water (`water.js`)
 
 Pass the object from `createWater` to `pipeline.render(scene, camera, water)`. The pipeline draws the scene, copies its colour and distance, and draws the water on top. That lets the water bend what is under it, absorb light by the metres it crosses, and mirror what is on screen. `mirror` in `QUALITY` is the number of steps of a reflection: 0 mirrors only the sky. Reflections cannot show what is off screen. Four rays are averaged for each place; a bright window that only one of them meets counts for little, or the water would sparkle with specks at night.

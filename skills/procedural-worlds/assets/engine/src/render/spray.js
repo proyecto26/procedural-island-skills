@@ -85,7 +85,7 @@ export function createSpray(whale, atmosphere) {
           float froth = fbm(m * 3.1) * 0.55 + fbm(m * 9.0 + 3.0) * 0.45, share = mix(0.95, 0.10, smoothstep(0.0, 0.9, vAge));
           a = max(smoothstep(0.0, 0.20, froth - 0.30 - vAge * 0.62) * 0.92, max(beads(m * 11.0, share * 0.75), beads(m * 27.0, share) * 0.8));
           a *= ebb(1.0, 0.25, r + (fbm(vAt * 1.6 + vSort.z) - 0.5) * 0.9) * smoothstep(0.0, 0.05, vAge) * ebb(1.0, 0.7, vAge);
-        } else a = (1.0 - smoothstep(0.10, 1.0, r + (fbm(vAt * 1.5 + vSort.z * 3.0 + uNow * 0.06) - 0.5) * 1.5)) * smoothstep(0.0, 0.05, vAge) * pow(1.0 - vAge, 1.5);
+        } else a = (1.0 - smoothstep(0.10, 1.0, r + (fbm(vAt * 1.5 + vSort.z * 3.0 + uNow * 0.06) - 0.5) * 1.5)) * smoothstep(0.0, 0.05, vAge) * pow(max(1.0 - vAge, 0.0), 1.5);
         a *= vSort.y * smoothstep(-0.10, 0.45, vPlace.y); if (a < 0.004) discard;
         // Each puff is lit like a ball, and those near the water lie in the shade of the others. Against the sun fine drops glow.
         float facing = dot(vec3(vAt, sqrt(rest)), (viewMatrix * vec4(uSunDir, 0.0)).xyz), lit = (0.5 + 0.5 * facing) * mix(0.50, 1.0, smoothstep(0.0, 2.6, vPlace.y)) * (0.72 + 0.42 * fract(vSort.z * 3.7)), through = pow(max(dot(normalize(vPlace - cameraPosition), uSunDir), 0.0), 5.0);

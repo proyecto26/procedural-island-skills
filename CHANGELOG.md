@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 - 2026-12-28
+
+- No more black squares over the sea. One broken pixel on the edge of a wave was enough, because bloom spread it over the picture.
+
 ## 0.1.0 - 2026-12-28
 
 - `procedural-worlds` skill with its three.js engine: four recipes (village, town, alpine, volcanic) for islands of 160 to 190 m, three kinds of building, a world validator and tests.
