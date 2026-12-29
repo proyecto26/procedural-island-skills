@@ -9,6 +9,8 @@ import { createViewer } from './viewer.js';
 /* global SHOWN, shapeOf -- index.html has them, for what it does before this file arrives */
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
+/** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. */
+const USUAL = navigator.vendor.startsWith('Apple') ? 'webgpu' : undefined;
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
@@ -66,7 +68,22 @@ function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if 
 /** Ends in the fog, or on a photo, with the controls ready for another try. */
 function fail(words) { failed = true; window.__READY__ = false; viewer.renderer.setAnimationLoop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
 /** Where WebGPU fails WebGL 2 may still do. The address holds the island, so the page starts again with that. */
-function startAgain() { const q = new URLSearchParams(location.search); q.delete('webgpu'); q.set('webgl', ''); turns++; location.replace(`?${q}`); }
+const startAgain = () => drawWith('webgl');
+function drawWith(api) { const q = new URLSearchParams(location.search); q.delete('webgpu'); q.delete('webgl'); q.set(api, ''); turns++; location.replace(`?${q}`); }
+/** Whether this device can also draw with the one that is not at work. WebGPU that has worked in this visit is always offered: just after a change, a browser may say that it has none. */
+const worked = (now) => { try { if (now) sessionStorage.webgpu = 1; return !!sessionStorage.webgpu; } catch { return false; } };
+async function hasOther() {
+  try {
+    if (!viewer.webgpu) return worked() || !!(await navigator.gpu?.requestAdapter());
+    worked(true);
+    const gl = document.createElement('canvas').getContext('webgl2'), able = ['EXT_color_buffer_float', 'EXT_color_buffer_half_float'].some((name) => gl?.getExtension(name)); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return able;
+  } catch { return false; }
+}
+/** Tells what draws the island, and lets visitors choose where there is a choice. */
+async function showApi() {
+  const own = viewer.webgpu ? 'webgpu' : 'webgl', names = { webgpu: 'WebGPU', webgl: 'WebGL 2' }; $('api').textContent = names[own]; $('gpu').textContent = ` Here it is ${names[own]}.`;
+  if (await hasOther()) $('api').replaceChildren(...Object.entries(names).map(([api, name]) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => { if (api !== own) drawWith(api); } }); b.setAttribute('aria-pressed', api === own); return b; }));
+}
 /** The graphics card gave up. After WebGL 2 there is nothing else. */
 function stopped({ api }) {
   if (api === 'WebGPU') startAgain(); else if (viewer) { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; }
@@ -172,8 +189,8 @@ function listen() {
 try {
   if (asked.photo !== null) body.classList.add('photo');
   shape = shapeOf(stage); tell();
-  viewer = await createViewer({ parent: stage, keys, prefer: asked.prefer, hour: asked.hour, onStop: stopped, onMode, onFrame, quality: asked.quality ?? (!touch ? 'high' : Math.min(innerWidth, innerHeight) < 600 ? 'low' : 'medium') });
-  window.__WORLD__ = viewer; $('gpu').textContent = ` Here it is ${viewer.webgpu ? 'WebGPU' : 'WebGL 2'}.`; onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
+  viewer = await createViewer({ parent: stage, keys, prefer: asked.prefer ?? USUAL, hour: asked.hour, onStop: stopped, onMode, onFrame, quality: asked.quality ?? (!touch ? 'high' : Math.min(innerWidth, innerHeight) < 600 ? 'low' : 'medium') });
+  window.__WORLD__ = viewer; showApi(); onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
   grow(asked.recipe, asked.seed);
 } catch (error) {
   console.error(error); $('band').inert = true;
