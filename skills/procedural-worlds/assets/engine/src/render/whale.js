@@ -1,9 +1,8 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { stream } from '../core/random.js';
 import { placeOn, whaleAt, whaleEvents } from '../world/whale.js';
-import { details, SHARED, underClouds } from './detail.js';
+import { PART, skinMaterial } from './skin.js';
 import { createSpray } from './spray.js';
-import { SURFACE_GLSL } from './surfaces.js';
 import { STIRS } from './water.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils, bell = (x, middle, wide) => Math.exp(-(((x - middle) / wide) ** 2)), step = (v, lo, hi) => smoothstep(v, lo, hi);
@@ -99,8 +98,6 @@ class Shape {
   }
 }
 
-const PART = { body: 0, flipper: 1, flukes: 2, knob: 3, eye: 4 };
-
 function createBody() {
   const shape = new Shape(), r = stream(4, 'whale body'), rings = [], half = [0, 0.012, 0.03, 0.055, 0.09, 0.14, 0.21, 0.3, 0.4, 0.5, 0.6, 0.69, 0.77, 0.84, 0.9, 0.95, 0.985, 1, 1.015, 1.035];
   for (let k = 0; k < FOLDS.count; k++) for (const f of [0, 0.13, 0.5, 0.87]) half.push(FOLDS.from + (k + f) * FOLDS.wide); half.push(2);
@@ -146,88 +143,17 @@ function createBody() {
   return shape.build();
 }
 
-const SKIN_GLSL = /* glsl */ `
-  varying vec4 vAbout; varying vec3 vRest, vWorld, vUp, vSide; uniform float uTime; uniform sampler2D uWaves; float relief = 0.0, slick = 0.3, dry = 1.0;
-  ${SURFACE_GLSL}
-  /** Layered noise that is fixed to the skin: read from the side, and on its back and belly from above. */
-  float grown(float size, float other) { return mix(fbm(vRest.zy * size + other + step(0.0, vRest.x) * 5.0), fbm(vRest.xz * size + other + 3.0), smoothstep(0.35, 0.65, abs(vSide.y))); }
-  /** Barnacles: small craters with ribs down their sides. How high it is there, and how far it is from the middle of the nearest one. */
-  vec2 barnacles(vec2 p) {
-    vec2 cell = floor(p), to = vec2(0.0); float near = 9.0;
-    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
-      vec2 id = cell + vec2(i, j); float luck = islandHash(id + 7.0), turn = luck * 6.283; vec2 d = p - id - 0.5 - vec2(cos(turn), sin(turn)) * 0.24; float far = length(d) / (0.46 + 0.26 * fract(luck * 31.0)); if (far < near) { near = far; to = d; }
-    }
-    return vec2(ebb(1.05, 0.42, near) * smoothstep(0.12, 0.36, near) * (0.86 + 0.14 * sin(atan(to.y, to.x) * 8.0) * smoothstep(0.35, 0.6, near)), near);
-  }
-  /** Rakes of teeth and long scratches: a few parallel lines in some cells of a grid. */
-  float scratched(vec2 p, float some) {
-    vec2 id = floor(p), f = fract(p) - 0.5; float luck = islandHash(id), a = luck * 41.0; f = mat2(cos(a), sin(a), -sin(a), cos(a)) * f; f.y += f.x * f.x * (luck - 0.5) * 0.8;
-    float lines = floor(1.0 + fract(luck * 17.0) * 4.0) * 0.045, y = f.y + lines * 0.5;
-    return step(1.0 - some, luck) * step(0.0, y) * step(y, lines) * ebb(0.011, 0.004, abs(fract(y / 0.045) - 0.5) * 0.045) * ebb(0.36, 0.12, abs(f.x) + fract(luck * 7.0) * 0.12);
-  }`;
-
-const SKIN = /* glsl */ `#include <color_fragment>
-  {
-    float d = vAbout.x, t = abs(vAbout.y), part = floor(vAbout.w + 0.5), broad = grown(0.9, 3.0), mid = grown(2.9, 17.0), fine = grown(9.0, 11.0), grain = grown(34.0, 5.0), pale = 0.0, groove = 0.0;
-    vec3 c = mix(vec3(0.030, 0.036, 0.043), vec3(0.060, 0.064, 0.066), smoothstep(0.35, 0.7, broad * 0.6 + mid * 0.4)); vec2 q = part < 0.5 ? vec2(vRest.z, abs(vSide.y) > 0.6 ? vRest.x : vRest.y) : vRest.xz;
-    if (part < 0.5 || part == 3.0) {
-      groove = part < 0.5 ? vAbout.z : 0.0;
-      pale = smoothstep(0.47, 0.56, broad * 0.55 + mid * 0.25 + fine * 0.14 + (t - 1.40) * 0.55 - 0.20 * smoothstep(7.2, 9.0, d) + 0.03);
-      relief = -0.012 * ebb(0.015, 0.0, abs(t - 1.004)) * ebb(3.1, 2.9, d);
-      c *= 1.0 - 0.75 * ebb(0.02, 0.004, abs(t - 1.004)) * ebb(3.12, 2.95, d);
-      // The two slits of its blowholes, spread towards the back.
-      float slit = ebb(0.032, 0.012, abs(abs(vRest.x) - 0.055 - (d - 2.42) * 0.32)) * smoothstep(2.40, 2.47, d) * ebb(2.74, 2.64, d) * step(t, 0.4); c *= 1.0 - 0.85 * slit; relief -= slit * 0.02;
-    } else if (part == 1.0) {
-      pale = smoothstep(0.44, 0.54, broad * 0.4 + mid * 0.3 + fine * 0.22 + (vAbout.z > 0.0 ? 0.10 * smoothstep(1.0, 3.6, d) + 0.10 * ebb(0.22, 0.05, t) - 0.02 : 0.20));
-    } else if (part == 2.0) {
-      float inner = smoothstep(0.14, 0.34, d) * ebb(1.85, 1.5, d) * smoothstep(0.10, 0.28, t) * ebb(0.93, 0.80, t);
-      pale = vAbout.z > 0.0 ? 0.0 : smoothstep(0.42, 0.50, broad * 0.35 + mid * 0.3 + fine * 0.2 + (inner - 0.5) * 0.30 + 0.10);
-    }
-    c = mix(c, vec3(0.46, 0.48, 0.47) * (0.75 + fine * 0.3 + mid * 0.2), pale); c *= 1.0 - groove * vec3(0.52, 0.58, 0.60);
-    // Old scars heal white on dark skin and grey on pale skin.
-    float scar = max(scratched(q * 0.75, 0.42), scratched(q * 1.7 + 9.0, 0.25)) * (0.4 + 0.6 * fine); vec2 cell = floor(q * 2.6), at = fract(q * 2.6) - 0.5; float luck = islandHash(cell + 40.0), far = length(at - (vec2(fract(luck * 13.0), fract(luck * 29.0)) - 0.5) * 0.6);
-    scar = max(scar, step(0.86, luck) * ebb(0.030, 0.012, abs(far - 0.05 - 0.06 * fract(luck * 5.0))) * 0.7); c = mix(c, mix(vec3(0.27, 0.28, 0.28), vec3(0.16), pale), scar * 0.8); relief += scar * 0.002;
-    // Barnacles sit where the water rushes past: on the chin, on the knobs and on the front edges.
-    float edge = part == 1.0 ? ebb(0.15, 0.03, t) * (0.30 + 1.4 * (abs(vAbout.z) - 0.5)) : part == 2.0 ? ebb(0.10, 0.02, t) * smoothstep(1.0, 1.9, d) : part == 3.0 ? 0.62 : part < 0.5 ? ebb(1.0, 0.25, d) * smoothstep(1.02, 1.2, t) : 0.0;
-    vec2 b = part == 3.0 ? vec2(d, t) * 40.0 : (part == 1.0 || part == 2.0 ? vRest.xz + vRest.y : vec2(vRest.z + vRest.y * 0.7, vRest.x)) * 27.0; float crust = mix(barnacles(b).x, 0.55, smoothstep(0.35, 1.1, length(fwidth(b)))), grown2 = smoothstep(0.60, 0.68, edge * 0.55 + mid * 0.32 + fine * 0.18);
-    c = mix(c, vec3(0.44, 0.43, 0.38) * (0.22 + 0.95 * crust), grown2 * 0.88); relief += grown2 * 0.013 * crust;
-    slick = mix(0.24 + fine * 0.16 + pale * 0.10, 0.8, grown2); relief += (mid - 0.5) * 0.010 + (fine - 0.5) * 0.004 + (grain - 0.5) * 0.0012;
-    if (part == 4.0) { c = mix(vec3(0.030, 0.020, 0.013), vec3(0.004), smoothstep(0.70, 0.76, d)); c = mix(c, vec3(0.10, 0.10, 0.105), ebb(0.42, 0.34, d)); slick = 0.05; relief = 0.0; }
-
-    // In the air a film of water runs down over it. Below, light fades with the depth, webs of it move over its back, and nothing shines.
-    dry = smoothstep(-0.35, 0.12, vWorld.y); relief += (fbm(vec2(vWorld.x + vWorld.z, vWorld.y * 0.6 + uTime * 1.1) * vec2(7.0, 2.6)) - 0.5) * 0.007 * dry * step(part, 3.5);
-    float web = min(texture2D(uWaves, vWorld.xz * 0.097 + uTime * vec2(0.013, 0.005)).a, texture2D(uWaves, vWorld.zx * 0.079 - uTime * vec2(0.007, 0.012)).a);
-    c *= 1.0 + (web - 0.55) * 1.3 * smoothstep(-7.0, -0.8, vWorld.y) * ebb(0.05, -0.4, vWorld.y) * smoothstep(0.0, 0.6, vUp.y); c *= exp(min(vWorld.y, 0.0) * vec3(0.42, 0.13, 0.10));
-    diffuseColor.rgb = c;
-  }`;
-
-function skinMaterial(uTime) {
-  const material = new THREE.MeshStandardMaterial();
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, details(), SHARED, { uTime });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 about; varying vec4 vAbout; varying vec3 vRest, vWorld, vUp, vSide;')
-      .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\nvUp = inverseTransformDirection(transformedNormal, viewMatrix); vSide = normal; vAbout = about; vRest = position;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SKIN_GLSL}`).replace('#include <color_fragment>', SKIN)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = slick;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = bump(normal, relief);')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= dry; reflectedLight.indirectSpecular *= dry;\n// What light comes from below comes from the sea, not from land.\nreflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.42, 0.86, 1.30), ebb(0.15, -0.6, vUp.y));');
-    underClouds(shader);
-  };
-  return material;
-}
-
 /** What it leaves on the water, for each event: how wide, in metres, how far behind its snout it lies, and how many seconds later. */
 const STIR = { blow: [2.6, 5, 0.9], flukes: [2.2, 13, 0.6], dive: [3.4, 13, 0], leap: [3.6, null, 0.6], land: [7.5, 5, 0.35] };
 
 /**
  * A whale for the data in `world.whale`. Add `group` to the scene and call `update` with the time in seconds. `spray` lies over the water and `stirs` and `near`
- * change its surface: pass the whole object to `water.setGround({ …, whale })`. `uTime` is a uniform with the same time.
+ * change its surface: pass the whole object to `water.setGround({ …, whale })`.
  */
-export function createWhale(whale, uTime, atmosphere) {
+export function createWhale(whale, atmosphere) {
   const group = new THREE.Group(), bones = Array.from({ length: BONES.all }, () => new THREE.Bone()), { d, x, y, half } = SHOULDER;
   const rest = [...Array.from({ length: 13 }, (_, i) => [0, 0, -i]), [x, y, -d], [x + half, y, -d], [-x, y, -d], [-x - half, y, -d], [0, 0, -12], [TIPS, 0, -12.6], [-TIPS, 0, -12.6]];
-  const mesh = new THREE.SkinnedMesh(createBody(), skinMaterial(uTime)), skeleton = new THREE.Skeleton(bones, rest.map(([a, b, c]) => new THREE.Matrix4().makeTranslation(-a, -b, -c)));
+  const mesh = new THREE.SkinnedMesh(createBody(), skinMaterial()), skeleton = new THREE.Skeleton(bones, rest.map(([a, b, c]) => new THREE.Matrix4().makeTranslation(-a, -b, -c)));
   group.name = 'whale'; group.add(mesh, ...bones); mesh.bind(skeleton, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.moves = true; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 9);
   const spray = createSpray(whale, atmosphere), stirs = Array.from({ length: STIRS }, () => new THREE.Vector4()), near = new THREE.Vector3(); let known = NaN;
   const euler = new THREE.Euler(0, 0, 0, 'YXZ'), turn = new THREE.Quaternion(), arm = new THREE.Vector3();
@@ -253,6 +179,6 @@ export function createWhale(whale, uTime, atmosphere) {
         hang(i + 1, i, [side * half, 0, 0], 0, side * 0.10, side * lift * 0.45); hang(BONES.tip[k], BONES.flukes, [side * TIPS, 0, -0.6], 0, 0, side * p.tips);
       });
     },
-    dispose() { group.removeFromParent(); skeleton.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); spray.dispose(); },
+    dispose() { group.removeFromParent(); skeleton.dispose(); mesh.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); spray.dispose(); },
   };
 }

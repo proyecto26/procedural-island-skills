@@ -1,8 +1,10 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { dot, Fn, length, max, mix, normalWorldGeometry, positionGeometry, positionWorld, referenceAttribute, smoothstep, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { createNoise, stream } from '../core/random.js';
 import { erode, Heightfield } from '../world/terrain.js';
-import { DETAIL_GLSL, details, SHARED } from './detail.js';
-import { AIR_GLSL, airUniforms } from './sky.js';
+import { cloudShade, fbm, shared } from './detail.js';
+import { ebb } from './noise.js';
+import { airUniforms } from './sky.js';
 
 /** A mountain on its own island, worn down by the same rain as the worlds. One metre here is one thousandth of its width. */
 function mountain(seed, { peaks, sharp }) {
@@ -31,34 +33,19 @@ export function disposeHorizon() { for (const g of shapes ?? []) g.dispose(); sh
 /** Distant ranges and small islands, so that a world has something behind it. Only scenery: nobody can get there. */
 export function createHorizon(atmosphere, seed = 1) {
   shapes ??= SHAPES.flatMap((s, i) => mountain(101 + i * 7, s));
-  const material = new THREE.ShaderMaterial({
-    uniforms: { ...details(), ...SHARED, ...airUniforms(atmosphere), uStrength: { value: 1 }, uAmbient: { value: 1 } },
-    vertexShader: /* glsl */ `
-      varying vec3 vWorld, vNormal2; varying vec2 vUv2; varying float vTall;
-      void main() {
-        mat3 turn = mat3(instanceMatrix); vec3 size = vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]));
-        vNormal2 = turn * (normal / size); vTall = sqrt(size.y); vUv2 = position.xz * sqrt(size.x) * 0.03;
-        vec4 p = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uStrength, uAmbient; varying vec3 vWorld, vNormal2; varying vec2 vUv2; varying float vTall;
-      ${DETAIL_GLSL}
-      ${AIR_GLSL}
-      void main() {
-        vec3 n = normalize(vNormal2); float broad = fbm(vUv2), fine = fbm(vUv2 * 5.0 + 3.0), up = vWorld.y / vTall, y = vWorld.y;
-        vec3 rock = mix(vec3(0.13, 0.12, 0.12), vec3(0.30, 0.27, 0.24), fbm(vec2(up * 26.0 + broad * 5.0, 3.0)) * 0.7 + fine * 0.3);
-        vec3 woods = mix(vec3(0.030, 0.055, 0.026), vec3(0.085, 0.115, 0.042), fine * 0.7 + broad * 0.3);
-        float green = smoothstep(0.60, 0.82, n.y + (fine - 0.5) * 0.5) * ebb(0.62, 0.40, up * smoothstep(30.0, 110.0, vTall) + (broad - 0.5) * 0.4);
-        float snow = smoothstep(0.45, 0.68, up + (broad - 0.5) * 0.44 + (n.y - 0.72) * 0.5) * smoothstep(0.42, 0.66, n.y + (fine - 0.5) * 0.3) * smoothstep(60.0, 130.0, vTall);
-        vec3 c = mix(rock, woods, green); c = mix(c, vec3(0.80, 0.84, 0.90), snow);
-        c = mix(vec3(0.42, 0.35, 0.25), c, smoothstep(0.6, 2.4, y + (fine - 0.5) * 2.0));
-        float direct = max(dot(n, uSunDir), 0.0) * cloudShade(vWorld);
-        vec3 light = uSunColor * uStrength * direct * 0.32 + mix(uGlow * 0.35, uSkyTop, n.y * 0.5 + 0.5) * uAmbient * 0.8;
-        gl_FragColor = vec4(c * light, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const { uSunDir, uSunColor, uSkyTop, uGlow } = airUniforms(atmosphere), uStrength = shared(1), uAmbient = shared(1), material = Object.assign(new THREE.NodeMaterial(), { fog: false });
+  // The copies differ in size, so the picture on them is laid out in metres, and their height tells which of them carry snow.
+  const copy = referenceAttribute('instanceMatrix', 'mat4'), tall = varying(length(copy[1].xyz)), spot = varying(positionGeometry.xz.mul(length(copy[0].xyz)).mul(0.03));
+  material.fragmentNode = Fn(() => {
+    const n = normalWorldGeometry, { y } = positionWorld, broad = fbm(spot).toVar(), fine = fbm(spot.mul(5).add(3)).toVar(), up = y.div(tall).toVar();
+    const rock = mix(vec3(0.13, 0.12, 0.12), vec3(0.30, 0.27, 0.24), fbm(vec2(up.mul(26).add(broad.mul(5)), 3)).mul(0.7).add(fine.mul(0.3)));
+    const woods = mix(vec3(0.030, 0.055, 0.026), vec3(0.085, 0.115, 0.042), fine.mul(0.7).add(broad.mul(0.3)));
+    const green = smoothstep(0.60, 0.82, n.y.add(fine.sub(0.5).mul(0.5))).mul(ebb(0.62, 0.40, up.mul(smoothstep(30, 110, tall)).add(broad.sub(0.5).mul(0.4))));
+    const snow = smoothstep(0.45, 0.68, up.add(broad.sub(0.5).mul(0.44)).add(n.y.sub(0.72).mul(0.5))).mul(smoothstep(0.42, 0.66, n.y.add(fine.sub(0.5).mul(0.3)))).mul(smoothstep(60, 130, tall));
+    const c = mix(vec3(0.42, 0.35, 0.25), mix(mix(rock, woods, green), vec3(0.80, 0.84, 0.90), snow), smoothstep(0.6, 2.4, y.add(fine.sub(0.5).mul(2))));
+    const direct = max(dot(n, uSunDir), 0).mul(cloudShade(positionWorld));
+    return vec4(c.mul(uSunColor.mul(uStrength).mul(direct).mul(0.32).add(mix(uGlow.mul(0.35), uSkyTop, n.y.mul(0.5).add(0.5)).mul(uAmbient).mul(0.8))), 1);
+  })();
   const r = stream(seed, 'horizon'), spots = shapes.map(() => []), open = r.range(0, 6.283), at = new THREE.Object3D();
   const put = (detail, angle, far, wide, tall) => { const shape = r.int(0, SHAPES.length - 1) * 3 + detail; at.position.set(Math.cos(angle) * far, -0.5, Math.sin(angle) * far); at.rotation.y = r.range(0, 6.283); at.scale.set(wide, tall, wide * r.range(0.75, 1.1)); at.updateMatrix(); spots[shape].push(at.matrix.clone()); };
   // Two ranges, one behind the other, that leave part of the sea open; and a few low islands nearer by.
@@ -67,5 +54,5 @@ export function createHorizon(atmosphere, seed = 1) {
   for (let i = 0; i < 6; i++) put(2, open + (i / 6) * 6.283 + r.around(0.4), r.range(330, 560), r.range(50, 120), r.range(9, 24));
   const group = new THREE.Group(); group.name = 'horizon';
   shapes.forEach((g, i) => { if (!spots[i].length) return; const mesh = new THREE.InstancedMesh(g, material, spots[i].length); spots[i].forEach((m, k) => mesh.setMatrixAt(k, m)); mesh.frustumCulled = false; mesh.name = 'horizon'; mesh.renderOrder = 2; group.add(mesh); });
-  return { group, update() { material.uniforms.uStrength.value = atmosphere.strength; material.uniforms.uAmbient.value = atmosphere.ambient; }, dispose() { group.removeFromParent(); for (const m of group.children) m.dispose(); material.dispose(); } };
+  return { group, update() { uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient; }, dispose() { group.removeFromParent(); for (const m of group.children) m.dispose(); material.dispose(); } };
 }

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { describe, expect, test } from 'vitest';
 import { createAtmosphere } from '../src/render/sky.js';
 import { createSpray } from '../src/render/spray.js';
@@ -55,7 +55,7 @@ describe('validator, whale', () => {
 });
 
 describe('drawing a whale', () => {
-  const uTime = { value: 0 }, air = createAtmosphere(), drawn = createWhale(whale, uTime, air), g = drawn.mesh.geometry;
+  const air = createAtmosphere(), drawn = createWhale(whale, air), g = drawn.mesh.geometry;
   test('all its parts are closed and seen from outside', () => {
     const p = g.attributes.position, part = g.attributes.about, volume = {}, corner = [0, 1, 2].map(() => new THREE.Vector3());
     for (let i = 0; i < g.index.count; i += 3) { corner.forEach((v, k) => v.fromBufferAttribute(p, g.index.getX(i + k))); const name = `${part.getW(g.index.getX(i))} ${part.getW(g.index.getX(i)) === 1 ? Math.sign(corner[0].x) : ''}`; volume[name] = (volume[name] ?? 0) + corner[0].dot(corner[1].clone().cross(corner[2])) / 6; }
@@ -82,7 +82,7 @@ describe('drawing a whale', () => {
   });
   test('with the clock of a server its spray and its wake are as old as with a clock that has just begun', () => {
     // 1.8 billion seconds are a whole number of rounds. A shader could not tell one of these seconds from the next.
-    const ages = (t) => { drawn.update(t); return [drawn.spray.material.uniforms.uNow.value, ...drawn.stirs.map((s) => s.z)]; }, shown = ages(45.5), late = ages(1.8e9 + 45.5);
+    const spray = createSpray(whale, air), ages = (t) => { drawn.update(t); spray.update(t); return [spray.now.value, ...drawn.stirs.map((s) => s.z)]; }, shown = ages(45.5), late = ages(1.8e9 + 45.5);
     late.forEach((age, i) => expect(age).toBeCloseTo(shown[i], 4)); expect(drawn.spray.visible).toBe(true); for (const age of late) expect(Math.abs(age)).toBeLessThan(ROUND * 2);
   });
   test('what it stirs lies on its way, and the circle around it holds all of it', () => {

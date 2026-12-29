@@ -39,6 +39,8 @@ pnpm install && pnpm dev
 
 Press **Walk** to go down into the world. Doors open as you come near, and stairs lead up to every floor. Press **Whale** to swim along with the humpback that circles the island. It breathes, dives with its flukes in the air, and leaps once a minute.
 
+It draws with **WebGPU** in Chrome, Edge and other browsers built on Chromium, where that is faster, and with **WebGL 2** by itself everywhere else: on devices without WebGPU or with only a part of it, in Safari, where WebGL 2 is still the faster one, and in Firefox, whose WebGPU was not tried. Both look the same. Add `?webgpu` or `?webgl` to the address to compare.
+
 Islands are 160 to 190 m across. `radius` in the recipe makes them larger or smaller.
 
 The same recipe and seed always give the same world, to the last bit, in every browser: generation avoids the maths functions that JavaScript engines round differently. A new mix of terrain, buildings, trees and colours is a new entry in [`recipes.js`](skills/procedural-worlds/assets/engine/src/world/recipes.js); four come included. New shapes such as canyons or lava need code, which the skill explains.
@@ -47,8 +49,9 @@ The same recipe and seed always give the same world, to the last bit, in every b
 
 - No caves, dungeons, sound or gameplay such as keys, enemies and puzzles. The whale is the only animal.
 - Towers, attics and balconies cannot be entered.
-- WebGLRenderer only. Checked by eye with three 0.160.1, 0.170.0 and 0.186.1; the automatic tests run on 0.170.0 and do not render.
-- High quality is heavy: 2.2 to 5.2 million triangles per frame, 9 to 17 ms at 1920 x 1080 on an Apple M2 Max. `medium` and `low` are faster, but draw nearly as many triangles. No phone was tested.
+- Needs three.js 0.188 and its `WebGPURenderer`. For a game on the classic `WebGLRenderer` there is [engine 0.1.1](https://github.com/proyecto26/procedural-island-skills/tree/7309047/skills/procedural-worlds/assets/engine), with the same worlds.
+- Tried on a Mac only: WebGPU in Chrome and Safari, WebGL 2 in Chrome, Safari and Firefox. The automatic tests write every shader but do not draw.
+- High quality is heavy: 2.1 to 5.3 million triangles per frame, 5 to 9 ms at 1920 x 1080 on an Apple M2 Max in Chrome. `medium` and `low` are faster, but draw nearly as many triangles. No phone was tested.
 
 ## Credits
 

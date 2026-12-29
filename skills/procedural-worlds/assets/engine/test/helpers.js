@@ -37,3 +37,45 @@ export const plans = (count) => kinds.flatMap((k) => Array.from({ length: count 
 export const standing = (plan, at = { x: 0, y: 0, z: 0, angle: 0 }) => ({ ...at, plan, reach: Math.max(...footprint(plan).map((f) => Math.hypot(f.x, f.z) + (f.r ?? Math.hypot(f.w, f.d) / 2))) });
 /** Every storey of a plan, as [its number, its room, a name for messages]. */
 export const storeys = (plan) => Array.from({ length: plan.floors }, (_, k) => [k, roomOf(plan, k), `${plan.style} ${plan.seed}, storey ${k}`]);
+
+/** What a page has and Node has not, as far as the engine asks for it. Nothing is painted on its canvas. */
+export function pretendPage() {
+  const paint = new Proxy({}, { get: (_, key) => (key === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: () => true });
+  Object.assign(globalThis, { self: globalThis, devicePixelRatio: 1, document: { createElement: () => ({ getContext: () => paint }) }, requestAnimationFrame: (draw) => setTimeout(draw), cancelAnimationFrame: clearTimeout });
+  for (const name of ['ImageBitmap', 'HTMLImageElement', 'HTMLVideoElement', 'VideoFrame', 'OffscreenCanvas', 'GPURenderBundleEncoder', 'GPUTextureUsage', 'GPUBufferUsage', 'GPUMapMode']) globalThis[name] ??= class {};
+}
+/**
+ * Where a shader reads a picture inside an `if` that only some pixels enter. A graphics card cannot tell there how fine the picture must be, and WebGPU
+ * forbids it. An `if` that asks for uniforms alone is the same for every pixel, and a picture that is compared with a depth has one size only.
+ */
+export function blindReads(shader) {
+  if (/gl_Position|@vertex/.test(shader)) return [];
+  const compared = new Set([...shader.matchAll(/ \w*sampler\w*Shadow (\w+);/g)].map(([, name]) => name)), open = [], found = []; let reads = /\W(?:texture\( (\w+)|textureSample(?:Bias)?\(|dFd[xy]\(|dpd[xy]\(|fwidth\()/g, inside, closed = false;
+  for (const line of shader.split('\n')) {
+    // A function that reads one does so wherever it is called.
+    if (!open.length) [, inside] = /^\s*(?:fn|\w+) (\w+)\s*\(.*\{\s*$/.exec(line) ?? [];
+    if ([...line.matchAll(reads)].some(([, picture]) => !compared.has(picture))) { if (open.includes(true)) found.push(line.trim().slice(0, 90)); if (inside) reads = new RegExp(`${reads.source}|\\W${inside}\\(`, 'g'); }
+    const [, when] = /\bif \((.*)\) \{/.exec(line) ?? []; for (const c of line) if (c === '}') closed = open.pop(); else if (c === '{') open.push(when ? /[a-z]\w*/i.test(when.replace(/\b(?:\w+\.)?nodeUniform\d+\b/g, '')) : /\belse\b/.test(line) && closed);
+  }
+  return found;
+}
+/** Something of WebGPU that does nothing: each of its methods gives another one. */
+export const idle = (own = {}) => new Proxy(own, { get: (_, name) => own[name] ?? (/^(begin|configure|copy|create|destroy|draw|end|execute|finish|get|push|set|submit|unmap|write)/.test(String(name)) ? () => idle() : undefined) });
+/** The `navigator.gpu` of a browser whose WebGPU draws nothing and finds no fault. It puts the text of each shader into `shaders`, and what is to be made of them into `pipelines`. `own` replaces parts of its device. */
+export function pretendGpu(shaders, pipelines = [], own = {}) {
+  const make = ({ label, depthStencil }) => { if (depthStencil && !depthStencil.format) throw new TypeError(`${label} has a depthStencil without its format`); pipelines.push(label); return idle(); }, device = idle({
+    features: new Set(['core-features-and-limits', 'float32-filterable']), limits: { maxUniformBufferBindingSize: 65536 }, lost: new Promise(() => {}), queue: idle(), popErrorScope: async () => null, createShaderModule: ({ code }) => { shaders.push(code); return idle({ getCompilationInfo: async () => ({ messages: [] }) }); },
+    createRenderPipeline: make, createRenderPipelineAsync: async (what) => make(what), createBuffer: ({ size }) => idle({ size, mapAsync: async () => {}, getMappedRange: () => new ArrayBuffer(size) }), ...own,
+  });
+  return { device, getPreferredCanvasFormat: () => 'bgra8unorm', requestAdapter: async () => ({ features: device.features, requestDevice: async () => device }) };
+}
+/** A canvas whose WebGL 2 is of the same kind. */
+export function pretendCanvas(shaders) {
+  const own = {
+    getParameter: (name) => (/VERSION/.test(name) ? 'WebGL 2.0' : /BOX|VIEWPORT/.test(name) ? [0, 0, 64, 64] : 16384), getExtension: (name) => (/multisampled|indexed|multi_draw/.test(name) ? null : {}), getSupportedExtensions: () => [], getContextAttributes: () => ({}), isContextLost: () => false,
+    getProgramParameter: () => true, getShaderParameter: () => true, getProgramInfoLog: () => '', getShaderInfoLog: () => '', getUniformBlockIndex: () => 0, getAttribLocation: () => 0, checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE', shaderSource: (_, text) => shaders.push(text),
+  };
+  // The name of a constant stands for its number.
+  const gl = new Proxy(own, { get: (_, name) => own[name] ?? (typeof name === 'string' && name === name.toUpperCase() ? name : () => ({})) });
+  return { width: 64, height: 64, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, getContext: (kind) => (kind === 'webgpu' ? idle() : gl) };
+}

@@ -1,5 +1,6 @@
-import * as THREE from 'three';
-import { DETAIL_GLSL, details, SHARED } from './detail.js';
+import * as THREE from 'three/webgpu';
+import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, cross, Discard, Fn, fract, length, max, mix, modelWorldMatrix, normalize, positionGeometry, pow, rotate, sin, smoothstep, sqrt, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { fbm, shared, SHARED } from './detail.js';
 
 const PUFFS = 14, FLAMES = 4;
 
@@ -13,56 +14,37 @@ function squares(places, each) {
   return geometry;
 }
 const drawn = (name, places, geometry, material) => Object.assign(new THREE.Mesh(geometry, material), { name, frustumCulled: false, visible: places.length > 0 });
+const source = attribute('source', 'vec3'), order = attribute('order', 'vec3'), luck = varying(order.y);
 
 /** Smoke that rises from chimneys and fires: soft puffs that turn towards the camera, grow, drift with the wind and fade. */
-export function createSmoke(places, uTime, atmosphere) {
-  const uniforms = { ...details(), ...SHARED, uTime, uSunColor: { value: atmosphere.sunColor }, uSkyTop: { value: atmosphere.top }, uStrength: { value: 1 }, uAmbient: { value: 1 } };
-  const material = new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false,
-    vertexShader: /* glsl */ `
-      attribute vec3 source, order; uniform float uTime; varying vec2 vAt; varying float vAge, vLuck;
-      void main() {
-        float age = fract(uTime * 0.055 + order.x + order.y * 0.013); vAge = age; vLuck = order.y; vAt = position.xy;
-        vec3 at = source + vec3(0.8, 0.0, 0.55) * (age * age * 3.4 + sin(uTime * 0.5 + order.y) * 0.16 * age) + vec3(sin(order.y * 3.0) * 0.4 * age, age * 4.6, cos(order.y * 5.0) * 0.4 * age);
-        float turn = order.y + uTime * 0.12, size = 0.10 + age * 0.85; vec2 corner = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * position.xy * size;
-        vec4 p = viewMatrix * modelMatrix * vec4(at, 1.0); p.xy += corner; gl_Position = projectionMatrix * p;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uSunColor, uSkyTop; uniform float uStrength, uAmbient, uTime; varying vec2 vAt; varying float vAge, vLuck;
-      ${DETAIL_GLSL}
-      void main() {
-        float body = 1.0 - smoothstep(0.15, 1.0, length(vAt) + (fbm(vAt * 1.6 + vLuck * 3.0 + uTime * 0.05) - 0.5) * 1.5), a = body * smoothstep(0.0, 0.08, vAge) * pow(max(1.0 - vAge, 0.0), 1.6) * 0.42;
-        if (a < 0.004) discard;
-        gl_FragColor = vec4(vec3(0.62, 0.62, 0.64) * (uSunColor * uStrength * 0.17 * (0.75 + vAt.y * 0.25) + uSkyTop * uAmbient * 0.75), a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  return { mesh: drawn('smoke', places, squares(places, PUFFS), material), update() { uniforms.uStrength.value = atmosphere.strength; uniforms.uAmbient.value = atmosphere.ambient; } };
+export function createSmoke(places, atmosphere) {
+  const { uTime } = SHARED, uSunColor = shared(atmosphere.sunColor), uSkyTop = shared(atmosphere.top), uStrength = shared(1), uAmbient = shared(1);
+  const material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false }), at = varying(positionGeometry.xy), grown = fract(uTime.mul(0.055).add(order.x).add(order.y.mul(0.013))), age = varying(grown);
+  material.vertexNode = Fn(() => {
+    const t = grown.toVar(), to = source.add(vec3(0.8, 0, 0.55).mul(t.mul(t).mul(3.4).add(sin(uTime.mul(0.5).add(order.y)).mul(0.16).mul(t)))).add(vec3(sin(order.y.mul(3)).mul(0.4).mul(t), t.mul(4.6), cos(order.y.mul(5)).mul(0.4).mul(t)));
+    const corner = rotate(positionGeometry.xy, order.y.add(uTime.mul(0.12))).mul(t.mul(0.85).add(0.10));
+    return cameraProjectionMatrix.mul(cameraViewMatrix.mul(modelWorldMatrix).mul(vec4(to, 1)).add(vec4(corner, 0, 0)));
+  })();
+  material.fragmentNode = Fn(() => {
+    const body = smoothstep(0.15, 1, length(at).add(fbm(at.mul(1.6).add(luck.mul(3)).add(uTime.mul(0.05))).sub(0.5).mul(1.5))).oneMinus(), a = body.mul(smoothstep(0, 0.08, age)).mul(pow(max(age.oneMinus(), 0), 1.6)).mul(0.42).toVar();
+    Discard(a.lessThan(0.004));
+    return vec4(vec3(0.62, 0.62, 0.64).mul(uSunColor.mul(uStrength).mul(0.17).mul(at.y.mul(0.25).add(0.75)).add(uSkyTop.mul(uAmbient).mul(0.75))), a);
+  })();
+  return { mesh: drawn('smoke', places, squares(places, PUFFS), material), update() { uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient; } };
 }
 
 /** Flames of open fires: tongues that lick upwards, white at the root and red at their tips. */
-export function createFlames(places, uTime) {
-  const material = new THREE.ShaderMaterial({
-    uniforms: { ...details(), ...SHARED, uTime }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      attribute vec3 source, order; varying vec2 vAt; varying float vLuck;
-      void main() {
-        vAt = vec2(position.x, position.y * 0.5 + 0.5); vLuck = order.y; float a = order.x * 6.2832, tall = 0.72 + 0.4 * fract(order.y * 3.7);
-        vec3 at = source + vec3(cos(a), 0.0, sin(a)) * 0.11 * order.z, side = normalize(cross(vec3(0.0, 1.0, 0.0), cameraPosition - at));
-        gl_Position = projectionMatrix * viewMatrix * vec4(at + (side * position.x * 0.34 + vec3(0.0, vAt.y * tall, 0.0)) * order.z, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec2 vAt; varying float vLuck;
-      ${DETAIL_GLSL}
-      void main() {
-        vec2 q = vec2(vAt.x * 1.1 + vLuck * 3.0, vAt.y * 1.5 - uTime * 1.5); float lick = fbm(q) - 0.5, x = vAt.x + (fbm(q * 0.6 + 5.0) - 0.5) * 1.6 * vAt.y;
-        float wide = 1.55 * sqrt(max(vAt.y + 0.04, 0.0)) * (1.0 - vAt.y), heat = (1.0 - abs(x) / max(wide, 0.02)) * 1.15 + lick * 1.5 - vAt.y * 0.35;
-        if (heat < 0.02) discard;
-        gl_FragColor = vec4(mix(mix(vec3(0.9, 0.08, 0.01), vec3(2.6, 0.72, 0.08), smoothstep(0.05, 0.45, heat)), vec3(3.4, 2.1, 0.75), smoothstep(0.45, 1.0, heat)), smoothstep(0.02, 0.30, heat) * 0.75);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+export function createFlames(places) {
+  const { uTime } = SHARED, material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), corner = vec2(positionGeometry.x, positionGeometry.y.mul(0.5).add(0.5)), at = varying(corner);
+  material.vertexNode = Fn(() => {
+    const a = order.x.mul(6.2832), tall = fract(order.y.mul(3.7)).mul(0.4).add(0.72), root = source.add(vec3(cos(a), 0, sin(a)).mul(0.11).mul(order.z)).toVar(), side = normalize(cross(vec3(0, 1, 0), cameraPosition.sub(root)));
+    return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(root.add(side.mul(corner.x).mul(0.34).add(vec3(0, corner.y.mul(tall), 0)).mul(order.z)), 1));
+  })();
+  material.fragmentNode = Fn(() => {
+    const q = vec2(at.x.mul(1.1).add(luck.mul(3)), at.y.mul(1.5).sub(uTime.mul(1.5))).toVar(), lick = fbm(q).sub(0.5), x = at.x.add(fbm(q.mul(0.6).add(5)).sub(0.5).mul(1.6).mul(at.y));
+    const wide = sqrt(max(at.y.add(0.04), 0)).mul(1.55).mul(at.y.oneMinus()), heat = abs(x).div(max(wide, 0.02)).oneMinus().mul(1.15).add(lick.mul(1.5)).sub(at.y.mul(0.35)).toVar();
+    Discard(heat.lessThan(0.02));
+    return vec4(mix(mix(vec3(0.9, 0.08, 0.01), vec3(2.6, 0.72, 0.08), smoothstep(0.05, 0.45, heat)), vec3(3.4, 2.1, 0.75), smoothstep(0.45, 1, heat)), smoothstep(0.02, 0.30, heat).mul(0.75));
+  })();
   return drawn('flames', places, squares(places, FLAMES), material);
 }

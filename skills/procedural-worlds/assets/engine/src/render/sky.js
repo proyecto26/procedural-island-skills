@@ -1,5 +1,8 @@
-import * as THREE from 'three';
-import { clock, DETAIL_GLSL, HEAPS, details, SHARED } from './detail.js';
+import * as THREE from 'three/webgpu';
+import { abs, asin, atan, cameraProjectionMatrix, cameraViewMatrix, clamp, dot, float, floor, Fn, fract, If, length, mat3, max, min, mix, normalize, positionGeometry, pow, select, sin, smoothstep, sqrt, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { clock, details, fbm, fbm2, HEAPS, shared, SHARED } from './detail.js';
+import { ebb, islandHash } from './noise.js';
+import { borrow } from './renderer.js';
 
 /**
  * Light and air by the height of the sun in degrees; what lies between two rows is blended.
@@ -36,89 +39,81 @@ export function createAtmosphere({ hour = 15.5 } = {}) {
   return air.setHour(hour);
 }
 
-/** The uniforms that shaders with AIR_GLSL need. */
-export const airUniforms = (air) => ({ uSunDir: { value: air.sunDirection }, uSunColor: { value: air.sunColor }, uSkyTop: { value: air.top }, uHorizon: { value: air.horizon }, uGlow: { value: air.glow } });
+/** The state of the air as shaders read it. */
+export const airUniforms = (air) => ({ uSunDir: shared(air.sunDirection), uSunColor: shared(air.sunColor), uSkyTop: shared(air.top), uHorizon: shared(air.horizon), uGlow: shared(air.glow) });
 
-export const AIR_GLSL = /* glsl */ `
-  uniform vec3 uSunDir, uSunColor, uSkyTop, uHorizon, uGlow;
-  /** The colour of clear air in a direction: warm around the sun, blue away from it. */
-  vec3 air(vec3 d) {
-    float near = dot(d, uSunDir) * 0.5 + 0.5;
-    return mix(mix(uHorizon, uGlow, near * near * near * near), uSkyTop, pow(clamp(d.y, 0.0, 1.0), 0.55));
-  }`;
+/** The colour of clear air in a direction: warm around the sun, blue away from it. `sky` comes from `airUniforms`. */
+export function air({ uSunDir, uSkyTop, uHorizon, uGlow }, d) {
+  const near = dot(d, uSunDir).mul(0.5).add(0.5).toVar();
+  return mix(mix(uHorizon, uGlow, near.mul(near).mul(near).mul(near)), uSkyTop, pow(clamp(d.y, 0, 1), 0.55));
+}
 
-/** Needs DETAIL_GLSL and AIR_GLSL. */
-export const CLOUDS_GLSL = /* glsl */ `
-  uniform sampler2D uHeaps;
-  /** Clear air with clouds over it. Afterwards hidden says how much of what is behind them they cover. */
-  float hidden = 0.0;
-  vec3 cloudy(vec3 d) {
-    vec3 c = air(d); float e = max(d.y, 0.0), day = 1.0 - uNight * 0.86;
-    vec2 flat2 = normalize(d.xz + 1e-5), side = vec2(-flat2.y, flat2.x);
-    vec3 lit = (mix(uSunColor, vec3(1.0), 0.35) * 0.66 + uHorizon * 0.45) * day, shade = mix(uHorizon, vec3(dot(uHorizon, vec3(0.3, 0.5, 0.2))), 0.45) * vec3(0.80, 0.77, 0.86);
-    lit = mix(lit, uSunColor * vec3(0.10, 0.13, 0.17) + uHorizon * 0.5, uNight); // under the moon they are blue
-    // A thin high layer, drawn out by the wind.
-    vec2 p = d.xz / (e + 0.16) * 1.5 + uClouds.yx * 9.0; float bend = fbm(p * 0.7) * 1.8;
-    float veil = fbm(vec2(p.x * 0.8 + bend, p.y * 2.6 - bend)) * 0.6 + fbm(p * vec2(2.9, 6.1) + bend * 2.0) * 0.4;
-    hidden = smoothstep(0.50, 0.80, veil) * smoothstep(0.05, 0.35, e) * 0.62; c = mix(c, lit, hidden);
-    // Cumulus along the horizon, from the panorama. Noise frays their edges and roughens their surface.
-    vec2 rough = fbm2(flat2 * (36.0 + e * 38.0)) + fbm2(flat2 * (103.0 + e * 108.0)) * 0.5 - 0.75;
-    vec4 heap = textureLod(uHeaps, vec2(atan(d.z, d.x) * 0.1591549 + uClouds.x * 0.12 + rough.x * 0.002, clamp(asin(min(e, 1.0)) / ${HEAPS.top.toFixed(3)} + rough.y * 0.03, 0.004, 0.996)), 0.0);
-    vec2 lean = heap.xy + rough * 0.55; vec3 bulge = vec3(lean, sqrt(max(1.0 - dot(lean, lean), 0.0)));
-    float light = dot(bulge, vec3(dot(uSunDir.xz, side), uSunDir.y, -dot(uSunDir.xz, flat2))), cover = smoothstep(0.08, 0.75, heap.a + rough.x * 1.8 * heap.a * (1.0 - heap.a));
-    float bright = clamp((light + 0.42) / 1.25, 0.0, 1.0) * (0.40 + 0.60 * smoothstep(0.0, 0.7, heap.b));
-    bright = mix(bright, 0.95, (1.0 - smoothstep(0.1, 0.7, heap.a)) * 0.6); // thin edges let the sun through
-    shade *= 1.0 - 0.22 * max(dot(uSunDir.xz, flat2), 0.0); // seen against the light
-    c = mix(c, mix(mix(shade, lit, bright), c, 0.12 + 0.55 * ebb(0.14, 0.0, e)), cover * 0.95); hidden = max(hidden, cover * 0.95);
-    return c;
-  }`;
+/** Clear air with clouds over it, and how much of what is behind them they hide. */
+export function cloudy(sky, d) {
+  const { uSunDir, uSunColor, uHorizon } = sky, { uClouds, uNight } = SHARED, c = air(sky, d).toVar(), e = max(d.y, 0).toVar(), day = uNight.mul(0.86).oneMinus();
+  const flat = normalize(d.xz.add(1e-5)).toVar(), side = vec2(flat.y.negate(), flat.x);
+  // Under the moon they are blue. Seen against the light they are darker.
+  const lit = mix(mix(uSunColor, vec3(1), 0.35).mul(0.66).add(uHorizon.mul(0.45)).mul(day), uSunColor.mul(vec3(0.10, 0.13, 0.17)).add(uHorizon.mul(0.5)), uNight).toVar();
+  const shade = mix(uHorizon, vec3(dot(uHorizon, vec3(0.3, 0.5, 0.2))), 0.45).mul(vec3(0.80, 0.77, 0.86)).mul(max(dot(uSunDir.xz, flat), 0).mul(0.22).oneMinus());
+  // A thin high layer, drawn out by the wind.
+  const p = d.xz.div(e.add(0.16)).mul(1.5).add(uClouds.yx.mul(9)).toVar(), bend = fbm(p.mul(0.7)).mul(1.8).toVar();
+  const veil = fbm(vec2(p.x.mul(0.8).add(bend), p.y.mul(2.6).sub(bend))).mul(0.6).add(fbm(p.mul(vec2(2.9, 6.1)).add(bend.mul(2))).mul(0.4));
+  const hidden = smoothstep(0.50, 0.80, veil).mul(smoothstep(0.05, 0.35, e)).mul(0.62).toVar(); c.assign(mix(c, lit, hidden));
+  // Cumulus along the horizon, from the panorama. Noise frays their edges and roughens their surface.
+  const rough = fbm2(flat.mul(e.mul(38).add(36))).add(fbm2(flat.mul(e.mul(108).add(103))).mul(0.5)).sub(0.75).toVar();
+  const heap = texture(details().heaps, vec2(atan(d.z, d.x).mul(0.1591549).add(uClouds.x.mul(0.12)).add(rough.x.mul(0.002)), clamp(asin(min(e, 1)).div(HEAPS.top).add(rough.y.mul(0.03)), 0.004, 0.996))).level(0).toVar();
+  const lean = heap.xy.add(rough.mul(0.55)).toVar(), bulge = vec3(lean, sqrt(max(dot(lean, lean).oneMinus(), 0)));
+  const light = dot(bulge, vec3(dot(uSunDir.xz, side), uSunDir.y, dot(uSunDir.xz, flat).negate())), cover = smoothstep(0.08, 0.75, heap.a.add(rough.x.mul(1.8).mul(heap.a).mul(heap.a.oneMinus()))).mul(0.95).toVar();
+  // Thin edges let the sun through.
+  const bright = mix(clamp(light.add(0.42).div(1.25), 0, 1).mul(smoothstep(0, 0.7, heap.b).mul(0.60).add(0.40)), 0.95, smoothstep(0.1, 0.7, heap.a).oneMinus().mul(0.6));
+  c.assign(mix(c, mix(mix(shade, lit, bright), c, ebb(0.14, 0, e).mul(0.55).add(0.12)), cover)); hidden.assign(max(hidden, cover));
+  return { color: c, hidden };
+}
 
 export function createSky(atmosphere) {
-  const uniforms = { ...details(), ...SHARED, ...airUniforms(atmosphere), uTime: { value: 0 } };
-  const material = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms,
-    // Drawn around the camera and as far away as the depth buffer goes.
-    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; }',
-    fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec3 vDir;
-      ${DETAIL_GLSL}
-      ${AIR_GLSL}
-      ${CLOUDS_GLSL}
-      void main() {
-        vec3 d = normalize(vDir), color = cloudy(d); float sun = max(dot(d, uSunDir), 0.0), clear = 1.0 - hidden;
-        if (uNight > 0.05) {
-          // Stars: a few cells of a fine grid around the viewer hold one, each with its own brightness and flicker.
-          vec3 a = abs(d); vec2 g = (a.y > max(a.x, a.z) ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 9.0 : d.xy / a.z + 19.0) * 90.0, cell = floor(g), f = fract(g) - 0.5;
-          float h = islandHash(cell), k = islandHash(cell + 31.0);
-          color += vec3(0.9, 0.95, 1.1) * step(0.965, h) * ebb(0.16, 0.0, length(f - (vec2(k, fract(k * 17.0)) - 0.5) * 0.6)) * (0.35 + 1.4 * k * k) * (0.75 + 0.25 * sin(uTime * (1.0 + k * 3.0) + h * 90.0)) * smoothstep(0.4, 1.0, uNight) * smoothstep(0.02, 0.3, d.y) * clear;
-          // The moon, with its darker seas.
-          float disc = smoothstep(0.99955, 0.99968, sun); color = mix(color, vec3(1.5, 1.5, 1.4) * (0.7 + 0.5 * fbm(d.xy * 90.0)), disc * smoothstep(0.7, 1.0, uNight) * clear);
-          color += uSunColor * pow(sun, 90.0) * 0.16 * uNight;
-        }
-        color += uSunColor * (smoothstep(0.99970, 0.99985, sun) * 9.0 * clear + pow(sun, 700.0) * 0.9 + pow(sun, 14.0) * 0.16) * (1.0 - uNight);
-        gl_FragColor = vec4(color, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const sky = airUniforms(atmosphere), { uSunDir, uSunColor } = sky, { uNight, uTime } = SHARED, material = new THREE.NodeMaterial();
+  Object.assign(material, { side: THREE.BackSide, depthWrite: false, fog: false });
+  // Drawn around the camera and as far away as the depth buffer goes.
+  material.vertexNode = cameraProjectionMatrix.mul(vec4(mat3(cameraViewMatrix).mul(positionGeometry), 1)).xyww;
+  material.fragmentNode = Fn(() => {
+    const d = normalize(positionGeometry).toVar(), { color, hidden } = cloudy(sky, d), sun = max(dot(d, uSunDir), 0).toVar(), clear = hidden.oneMinus().toVar();
+    If(uNight.greaterThan(0.05), () => {
+      // Stars: a few cells of a fine grid around the viewer hold one, each with its own brightness and flicker.
+      const a = abs(d), g = select(a.y.greaterThan(max(a.x, a.z)), d.xz.div(a.y), select(a.x.greaterThan(a.z), d.yz.div(a.x).add(9), d.xy.div(a.z).add(19))).mul(90).toVar(), cell = floor(g).toVar();
+      const h = islandHash(cell), k = islandHash(cell.add(31)), spot = length(fract(g).sub(0.5).sub(vec2(k, fract(k.mul(17))).sub(0.5).mul(0.6)));
+      color.addAssign(vec3(0.9, 0.95, 1.1).mul(step(0.965, h)).mul(ebb(0.16, 0, spot)).mul(k.mul(k).mul(1.4).add(0.35)).mul(sin(uTime.mul(k.mul(3).add(1)).add(h.mul(90))).mul(0.25).add(0.75)).mul(smoothstep(0.4, 1, uNight)).mul(smoothstep(0.02, 0.3, d.y)).mul(clear));
+      // The moon, with its darker seas.
+      const disc = smoothstep(0.99955, 0.99968, sun); color.assign(mix(color, vec3(1.5, 1.5, 1.4).mul(fbm(d.xy.mul(90)).mul(0.5).add(0.7)), disc.mul(smoothstep(0.7, 1, uNight)).mul(clear)));
+      color.addAssign(uSunColor.mul(pow(sun, 90)).mul(0.16).mul(uNight));
+    });
+    return vec4(color.add(uSunColor.mul(smoothstep(0.99970, 0.99985, sun).mul(9).mul(clear).add(pow(sun, 700).mul(0.9)).add(pow(sun, 14).mul(0.16))).mul(uNight.oneMinus())), 1);
+  })();
   const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), material);
   mesh.name = 'sky'; mesh.renderOrder = 3; mesh.frustumCulled = false; // last: what stands in front of it is not coloured twice
-  return { mesh, update(time) { const now = clock(time); uniforms.uTime.value = now; SHARED.uClouds.value.x = now * 0.00035; SHARED.uClouds.value.y = now * 0.00021; }, dispose() { mesh.removeFromParent(); mesh.geometry.dispose(); material.dispose(); } };
+  return { mesh, update(time) { const now = clock(time); SHARED.uTime.value = now; SHARED.uClouds.value.x = now * 0.00035; SHARED.uClouds.value.y = now * 0.00021; }, dispose() { mesh.removeFromParent(); mesh.geometry.dispose(); material.dispose(); } };
 }
 
 /**
  * Light that comes from everywhere but the sun: a softer sky above and warm light bounced off the ground below.
- * With the plain sky alone, everything in the shade turns blue. Make it again after a change of hour.
+ * With the plain sky alone, everything in the shade turns blue. Its `texture` goes to `scene.environment`. Call `update` after a change of hour.
  */
 export function createEnvironment(renderer, atmosphere, ground = '#6f6a4c') {
-  const soft = { ...atmosphere, top: atmosphere.top.clone().lerp(new THREE.Color('#c9c8c0').lerp(new THREE.Color('#33415f'), atmosphere.night), 0.5), horizon: atmosphere.horizon.clone().lerp(atmosphere.glow, 0.4) }, sky = createSky(soft);
+  const soft = { ...atmosphere, top: new THREE.Color(), horizon: new THREE.Color() }, sky = createSky(soft), generator = new THREE.PMREMGenerator(renderer);
   // The lower half: ground that fades into the haze, or windows would mirror a hard line where it meets the sky.
-  const below = new THREE.SphereGeometry(800, 24, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), near = new THREE.Color(ground).multiplyScalar(1 - atmosphere.night * 0.85), far = soft.horizon.clone().multiplyScalar(0.7), tint = new THREE.Color(), colors = [];
-  for (let i = 0; i < below.attributes.position.count; i++) tint.copy(far).lerp(near, THREE.MathUtils.smoothstep(-below.attributes.position.getY(i) / 800, 0, 0.28)).toArray(colors, i * 3);
-  below.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const floor = new THREE.Mesh(below, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }));
-  const generator = new THREE.PMREMGenerator(renderer), target = generator.fromScene(new THREE.Scene().add(sky.mesh, floor), 0, 0.1, 2000);
-  generator.dispose();
-  for (const mesh of [sky.mesh, floor]) { mesh.geometry.dispose(); mesh.material.dispose(); }
-  return target; // use target.texture; target.dispose() frees it
+  const below = new THREE.SphereGeometry(800, 24, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), { position } = below.attributes, colors = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
+  const floor = new THREE.Mesh(below.setAttribute('color', colors), new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.BackSide })), around = new THREE.Scene().add(sky.mesh, floor);
+  const near = new THREE.Color(), far = new THREE.Color(), tint = new THREE.Color(), gray = new THREE.Color('#c9c8c0'), dusk = new THREE.Color('#33415f');
+  let target = null;
+  const view = {
+    get texture() { return target.texture; },
+    update() {
+      const { night } = atmosphere; soft.top.copy(atmosphere.top).lerp(tint.copy(gray).lerp(dusk, night), 0.5); soft.horizon.copy(atmosphere.horizon).lerp(atmosphere.glow, 0.4);
+      near.set(ground).multiplyScalar(1 - night * 0.85); far.copy(soft.horizon).multiplyScalar(0.7);
+      for (let i = 0; i < position.count; i++) tint.copy(far).lerp(near, THREE.MathUtils.smoothstep(-position.getY(i) / 800, 0, 0.28)).toArray(colors.array, i * 3);
+      colors.needsUpdate = true; target = borrow(renderer, () => generator.fromScene(around, 0, 0.1, 2000, { renderTarget: target }));
+      return view;
+    },
+    dispose() { for (const { geometry, material } of [sky.mesh, floor]) { geometry.dispose(); material.dispose(); } generator.dispose(); target?.dispose(); target = null; },
+  };
+  return view.update();
 }

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { stream } from '../core/random.js';
 import { SHARED } from '../render/detail.js';
 import { createFlames } from '../render/smoke.js';
@@ -165,12 +165,14 @@ function details(kit, r, plan, storey, { main, openings, furniture, stairs }, { 
 
 /** How near someone must be for a door to open, and how near they find it wide open however fast they come: from there on its leaf could touch them. In metres. */
 const REACH = 2.5, CLEAR = 1.65;
+/** What stands in a room throws shadows only for a camera inside or this close to the house. From farther nobody can tell through a window, and in a town it would be most of all that the sun's shadows draw. */
+const SHADED = 9;
 /**
  * The rooms of `buildings` ({ x, y, z, angle, reach, plan, door, glass }), where `door` and `glass` are what buildBuilding returned for the kit `outside`.
  * A ground floor is drawn only while one can see into it: while the camera is near, or its door is open. Only then has it a door that moves.
  * The storeys above are drawn only for a camera in the building. For it their windows are clear, and from outside they are dark.
  */
-export function createRooms(buildings, outside, uTime) {
+export function createRooms(buildings, outside) {
   const group = new THREE.Group(), rooms = [];
   /** Draws a storey with a kit, a light and materials of its own. */
   const make = (b, storey) => {
@@ -180,22 +182,24 @@ export function createRooms(buildings, outside, uTime) {
     light.uFire.value.set(...lit.fire, 0.55); light.uLamp.value.set(...lit.lamp, 1.25);
     return { kit, light, look, ...lit };
   };
-  const finish = ({ kit, look }) => { const drawn = kit.build(look); drawn.add(createFlames(kit.fires, uTime)); group.add(drawn); return drawn; };
+  const finish = ({ kit, look }) => { const drawn = kit.build(look); drawn.add(createFlames(kit.fires)); group.add(drawn); return drawn; };
   for (const b of buildings) {
     if (!roomOf(b.plan)) continue;
     const ground = make(b, 0), { kit, light, panes, lid } = ground, leaf = b.door && kit.copy(b.door), entrance = panes.findIndex((p) => p.door);
     if (entrance < 0 || !leaf) throw new Error(`A ${b.plan.kind} has a room, but its front has no door that opens. See "A building kind" in references/buildings.md.`);
     const { at, into } = panes[entrance]; light.uDoor.value.set(at.x, at.z, into.x, into.z);
-    const room = { b, drawn: finish(ground), kit, leaf, lid, door: panes[entrance], opening: light.uPanes.value[entrance], open: 0, near: undefined, storey: undefined, parts: kit.count, upper: [] };
+    const room = { b, drawn: finish(ground), kit, leaf, lid, door: panes[entrance], opening: light.uPanes.value[entrance], open: 0, near: undefined, shaded: undefined, storey: undefined, parts: kit.count, upper: [] };
     for (let k = 1; k < b.plan.floors; k++) { const above = make(b, k); room.upper.push(finish(above)); room.parts += above.kit.count; }
+    // The boards of the door keep the sun out from any distance.
+    const boards = new Set(leaf.parts.filter(({ key }) => !key.includes('metal')).map(({ set }) => set.mesh)); room.casting = [room.drawn, ...room.upper].flatMap(({ children }) => children.filter((m) => m.castShadow && !boards.has(m)));
     rooms.push(room);
   }
-  let last = 0, shown = false; const eye = new THREE.Vector3();
+  let last = 0, shown = false; const eye = new THREE.Vector3(), used = new WeakMap();
   return {
     group, rooms,
     /** `visitors`: places { x, y, z } of the feet of whoever opens doors by coming near, as they are in this frame. Without `y` they are on the ground floor. */
     update(time, camera, visitors) {
-      const passed = Math.min(0.1, Math.max(0, time - last)), { x, y, z } = group.worldToLocal(camera.getWorldPosition(eye)); last = time; let within = 0;
+      const since = (then) => Math.min(0.1, Math.max(0, time - then)), passed = since(last), { x, y, z } = group.worldToLocal(camera.getWorldPosition(eye)); last = time; let within = 0;
       for (const room of rooms) {
         const { b, drawn, kit, leaf, lid, door, opening, upper } = room, storey = roomAt(b, eye), high = b.y + STOREY[b.plan.kind] * 0.75; if (storey !== null) within = 1;
         if (storey !== room.storey || !shown) {
@@ -204,13 +208,15 @@ export function createRooms(buildings, outside, uTime) {
           if (!shown || (storey === null) !== (room.storey === null)) { if (lid) kit.swing(lid, 0, storey === null); if (b.glass) outside.swing(b.glass, 0, storey === null); }
           room.storey = shown ? storey : undefined;
         }
-        const away = Math.min(...visitors.map((v) => (v.y > high ? Infinity : Math.hypot(v.x - door.at.x, v.z - door.at.z)))), wanted = away < REACH ? 1 : 0, near = !shown || storey !== null || wanted > 0 || room.open > 0 || Math.hypot(x - b.x, y - b.y, z - b.z) < SEEN.dark + b.reach;
+        const away = Math.min(...visitors.map((v) => (v.y > high ? Infinity : Math.hypot(v.x - door.at.x, v.z - door.at.z)))), wanted = away < REACH ? 1 : 0, off = shown && storey === null ? Math.hypot(x - b.x, y - b.y, z - b.z) - b.reach : 0, near = off < SEEN.dark || wanted > 0 || room.open > 0, shaded = off < SHADED;
         if (near !== room.near) { room.near = drawn.visible = near; outside.swing(b.door, 0, !near); }
+        if (shaded !== room.shaded) { room.shaded = shaded; for (const mesh of room.casting) mesh.castShadow = shaded; }
         if (Math.abs(wanted - room.open) < 0.001) continue;
         room.open = Math.max(room.open + (wanted - room.open) * (1 - Math.exp(-passed * 4.5)), Math.min(1, (REACH - away) / (REACH - CLEAR))); if (Math.abs(wanted - room.open) < 0.004) room.open = wanted;
         kit.swing(leaf, room.open * HINGE.swing); opening.w = door.size * room.open;
       }
-      const gap = within - SHARED.uInside.value; SHARED.uInside.value = !shown || Math.abs(gap) < 0.01 ? within : SHARED.uInside.value + gap * (1 - Math.exp(-passed * 3));
+      // Eyes get used to the light indoors little by little, and each camera has its own.
+      const eyes = used.get(camera) ?? { time, inside: within }, gap = within - eyes.inside; eyes.inside = Math.abs(gap) < 0.01 ? within : eyes.inside + gap * (1 - Math.exp(-since(eyes.time) * 3)); eyes.time = time; used.set(camera, eyes); SHARED.uInside.value = eyes.inside;
       // Every room is drawn once, in the first frame, so that no shader has to be made while someone plays.
       shown = true;
     },

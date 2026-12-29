@@ -19,31 +19,6 @@ export function parseSeed(text, fallback) {
   return seed <= 0xffffffff ? seed : fallback;
 }
 
-/** `ebb` falls from 1 at `low` to 0 at `high`. GLSL leaves smoothstep undefined when its first limit is the larger one. */
-export const EBB_GLSL = /* glsl */ `
-#ifndef ebb
-#define ebb(high, low, x) (1.0 - smoothstep(low, high, x))
-#endif
-`;
-
-/**
- * GLSL value noise in 0..1. The hash is Dave Hoskins' public `hash12` ("Hash without Sine", MIT,
- * https://www.shadertoy.com/view/4djSRW). Names carry a prefix so it can be injected in three's own shaders.
- */
-export const NOISE_GLSL = /* glsl */ `${EBB_GLSL}
-  float islandHash(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-  }
-  float islandNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(islandHash(i), islandHash(i + vec2(1, 0)), f.x),
-               mix(islandHash(i + vec2(0, 1)), islandHash(i + vec2(1, 1)), f.x), f.y);
-  }
-`;
-
 export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export function smoothstep(lo, hi, v) {

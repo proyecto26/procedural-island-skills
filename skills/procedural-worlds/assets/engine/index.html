@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Procedural worlds</title><link rel="icon" href="data:," />
-    <style>html,body{margin:0;height:100%;overflow:hidden;background:#bcd9e6}canvas{display:block;touch-action:none}#ui{position:fixed;left:16px;bottom:16px;display:flex;gap:8px;padding:10px;border-radius:10px;background:#fffffFd9;font:14px system-ui}#ui>*{font:inherit;padding:7px 10px;border:1px solid #9db3bb;border-radius:7px;background:#fff;color:#17323d}#seed{width:90px}#hour{width:130px;padding:0!important}#next,#walk,#whale{background:#17566b;color:#fff;cursor:pointer}#help{display:none;border:0!important;background:none!important}.walking #help{display:block}.walking #ui>:not(#walk,#help,#hour){display:none}</style>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#bcd9e6}canvas{display:block;touch-action:none}#ui{position:fixed;left:16px;bottom:16px;display:flex;gap:8px;padding:10px;border-radius:10px;background:#fffffFd9;font:14px system-ui}#ui>*{font:inherit;padding:7px 10px;border:1px solid #9db3bb;border-radius:7px;background:#fff;color:#17323d}#seed{width:90px}#hour{width:130px;padding:0!important}#next,#walk,#whale{background:#17566b;color:#fff;cursor:pointer}#help{display:none;border:0!important;background:none!important}#lost{position:fixed;inset:0;margin:auto;width:max-content;height:max-content;padding:14px 18px;border-radius:10px;background:#fff;color:#17323d;font:16px system-ui}.walking #help{display:block}.walking #ui>:not(#walk,#help,#hour){display:none}</style>
   </head>
   <body>
     <div id="ui"><select id="recipe" aria-label="World type"></select><input id="seed" aria-label="Seed" inputmode="numeric" /><input id="hour" type="range" min="0" max="24" step="0.1" aria-label="Hour of the day" /><button id="next">New world</button><button id="walk">Walk</button><button id="whale">Whale</button><span id="help">W A S D to walk, shift to run, drag to look around. Doors open as you come near.</span></div>
+    <p id="lost" hidden>The graphics card has stopped. <a href="">Start again</a></p>
     <script type="module" src="/src/main.js"></script></body>
 </html>

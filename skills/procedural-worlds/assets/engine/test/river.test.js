@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { describe, expect, test } from 'vitest';
 import { generateWorld } from '../src/world/generate.js';
 import { TREES } from '../src/world/recipes.js';

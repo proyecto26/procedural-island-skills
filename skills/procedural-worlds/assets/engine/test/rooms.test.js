@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { describe, expect, test } from 'vitest';
 import { blockedAt, walkAt } from '../src/world/walk.js';
 import { doorOf, faultOf, planBuilding, BASE, STAIRS, STOREY, toLocal, toWorld } from '../src/build/plans.js';

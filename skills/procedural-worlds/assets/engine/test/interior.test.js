@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { describe, expect, test } from 'vitest';
 import { buildBuilding } from '../src/build/buildings.js';
 import { buildFurniture } from '../src/build/furniture.js';
@@ -15,7 +15,7 @@ import { kinds, plans, standing, storeys } from './helpers.js';
 
 describe('rooms as they are drawn', () => {
   const m = new THREE.Matrix4(), v = new THREE.Vector3(), box = new THREE.Box3(), corners = [0, 1, 2].map(() => new THREE.Vector3());
-  const draw = (plan, at) => { const kit = new Kit(), b = standing(plan, at); let leaves; kit.open = true; kit.at([b.x, b.y, b.z], [b.angle], () => { leaves = buildBuilding(kit, plan); }); const rooms = createRooms([{ ...b, ...leaves }], kit, { value: 0 }), outside = kit.build(); return { b, rooms, outside }; };
+  const draw = (plan, at) => { const kit = new Kit(), b = standing(plan, at); let leaves; kit.open = true; kit.at([b.x, b.y, b.z], [b.angle], () => { leaves = buildBuilding(kit, plan); }); const rooms = createRooms([{ ...b, ...leaves }], kit), outside = kit.build(); return { b, rooms, outside }; };
   /** Calls visit(mesh, matrix, box) for every part, and finds the deepest of its points, no more than 8 cm apart, by `depth`. */
   const each = (root, visit) => { root.updateMatrixWorld(true); root.traverse((o) => { if (!o.isInstancedMesh) return; o.geometry.computeBoundingBox(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); visit(o, m, box.copy(o.geometry.boundingBox).applyMatrix4(m)); } }); };
   function deepest({ attributes: { position }, index }, matrix, depth) {
@@ -43,7 +43,7 @@ describe('rooms as they are drawn', () => {
   }, 60000);
   test('every kind of building with a storey can be entered and drawn, and one without a door that opens says so', () => {
     for (const kind of Object.keys(STOREY)) for (const seed of [3, 4, 5]) { const plan = planBuilding(seed, { kind }), { rooms, outside } = draw(plan); expect(rooms.rooms).toHaveLength(1); expect(rooms.rooms[0].upper).toHaveLength(plan.floors - 1); for (const root of [rooms.group, outside]) root.traverse((o) => o.isInstancedMesh && expect(o.instanceMatrix.array.every(Number.isFinite), `${kind} ${o.name}`).toBe(true)); }
-    const plan = planBuilding(3, kinds[0]); expect(() => createRooms([{ ...standing(plan), door: undefined }], new Kit(), { value: 0 })).toThrow(/no door that opens/);
+    const plan = planBuilding(3, kinds[0]); expect(() => createRooms([{ ...standing(plan), door: undefined }], new Kit())).toThrow(/no door that opens/);
   });
   /** Those parts of an object that are near a box and do not move, each with the way from the world into its own axes and the box around its shape. */
   const near = (root, zone) => { const list = []; each(root, (o, matrix, b) => { if (!o.name.split('|')[2] && b.intersectsBox(zone)) list.push({ name: o.name, into: matrix.clone().invert(), shape: o.geometry.boundingBox, at: where(b) }); }); return list; };
@@ -91,6 +91,14 @@ describe('rooms as they are drawn', () => {
     const { b, rooms } = draw(planBuilding(38, { kind: 'house', style: 'cottage' }), { x: 60, y: 1, z: -40, angle: 0.7 }), camera = new THREE.PerspectiveCamera(), player = new THREE.Group(), [room] = rooms.rooms; player.position.set(b.x, b.y + 0.5, b.z); player.add(camera); camera.position.set(0, 1.6, 0);
     rooms.update(0, camera, []); for (let t = 0; t < 3; t += 0.05) rooms.update(t, camera, []); expect(room.drawn.visible).toBe(true); expect(SHARED.uInside.value).toBe(1); rooms.dispose();
   });
+  test('the eyes of each camera get used to the dark by themselves', () => {
+    const { b, rooms } = draw(planBuilding(38, { kind: 'house', style: 'cottage' }), { x: 10, y: 1, z: 4, angle: 0.7 }), [player, map] = [0, 1].map(() => new THREE.PerspectiveCamera()), mid = toWorld(b, { x: 0, z: 0 }), look = (camera, t) => { rooms.update(t, camera, []); return SHARED.uInside.value; };
+    // As a game does that also draws a map from above: both at the same time, one after the other. Then the player goes in.
+    map.position.set(b.x, 200, b.z); player.position.set(b.x + 30, b.y + 2, b.z); expect([look(player, 0), look(map, 0)]).toEqual([0, 0]); player.position.set(mid.x, b.y + 2.1, mid.z); let last = 0;
+    for (let t = 0.05; t < 3; t += 0.05) { const now = look(player, t); expect(now).toBeGreaterThanOrEqual(last); if (t < 0.5) expect(now).toBeLessThan(0.9); last = now; expect(look(map, t)).toBe(0); } expect(last).toBe(1);
+    // One that is there for the first time is used to it, and somebody else may go in at the same time.
+    const other = player.clone(); expect(look(other, 3)).toBe(1); map.position.copy(player.position); for (let t = 3; t < 6; t += 0.05) { look(player, t); last = look(map, t); } expect(last).toBe(1); rooms.dispose();
+  });
   test('from far away one sees a door open for whoever passes, and shut again', () => {
     const { b, rooms, outside } = draw(planBuilding(38, { kind: 'house', style: 'cottage' }), { x: 10, y: 1, z: 4, angle: 0.7 }), [room] = rooms.rooms, camera = new THREE.PerspectiveCamera(), door = toWorld(b, doorOf(b.plan, 0)), size = (root) => { let sum = 0; root.traverse((o) => { if (o.name.split('|')[2]) for (const n of o.instanceMatrix.array) sum += Math.abs(n); }); return sum; };
     camera.position.set(b.x + 300, 40, b.z); rooms.update(0, camera, []); rooms.update(0.1, camera, []); expect(room.drawn.visible).toBe(false); expect(size(outside), 'shut').toBeGreaterThan(1); const shut = size(outside);
@@ -106,6 +114,14 @@ describe('rooms as they are drawn', () => {
     for (let t = 0.2; t < 4; t += 0.05) rooms.update(t, camera, [{ x: door.x + 0.5, z: door.z }]); expect(room.open).toBe(1); expect(room.opening.w).toBeGreaterThan(1.5); expect(leaf().some((x, i) => Math.abs(x - before[i]) > 0.3)).toBe(true);
     for (let t = 4; t < 8; t += 0.05) rooms.update(t, camera, []); expect(room.open).toBe(0); expect(room.opening.w).toBe(0); leaf().forEach((x, i) => expect(x).toBeCloseTo(before[i], 4));
     const mid = toWorld(b, { x: 0, z: 0 }); camera.position.set(mid.x, b.y + 2.1, mid.z); for (let t = 8; t < 10; t += 0.05) rooms.update(t, camera, []); expect(SHARED.uInside.value).toBe(1); expect(toLocal(b, mid).x).toBeCloseTo(0); rooms.dispose(); expect(SHARED.uInside.value).toBe(0);
+  });
+  test('what stands in a room throws shadows only near by, but its door does from everywhere', () => {
+    for (const kind of kinds) {
+      const { b, rooms } = draw(planBuilding(38, kind), { x: 10, y: 1, z: 4, angle: 0.7 }), [room] = rooms.rooms, camera = new THREE.PerspectiveCamera(); let time = 0; if (!room) continue;
+      const casts = (off) => { camera.position.set(b.x + off, b.y + 2, b.z); rooms.update((time += 0.1), camera, []); return room.drawn.children.filter((o) => o.castShadow).map((o) => o.name); };
+      expect(casts(200).length, 'all are drawn once').toBeGreaterThan(12); const far = casts(b.reach + 14); expect(room.drawn.visible).toBe(true); expect(far.sort()).toEqual(['box|paint|leaf', 'box|wood|leaf']);
+      expect(casts(b.reach + 6).length).toBeGreaterThan(12); expect(casts(0).length).toBeGreaterThan(12); expect(casts(b.reach + 14).sort()).toEqual(far); rooms.dispose();
+    }
   });
   test('the storeys above are drawn only for a camera in the building, and for it their windows are clear', () => {
     const plan = [...Array(40).keys()].map((seed) => planBuilding(seed, { kind: 'town' })).find((p) => p.floors === 4), { b, rooms, outside } = draw(plan, { x: 10, y: 1, z: 4, angle: 0.7 }), [room] = rooms.rooms, camera = new THREE.PerspectiveCamera(), mid = toWorld(b, { x: 0, z: 0 }), shown = () => room.upper.map((d) => (d.visible ? 1 : 0)).join('');

@@ -2,23 +2,38 @@
 
 Everything reads one `atmosphere`, from `createAtmosphere({ hour })` in `sky.js`. No picture is loaded: noise, cracks, waves and leaves are computed once at the start and shared.
 
+## Shaders (`material.js`, `noise.js`)
+
+All shaders are written in TSL, the shading language of three.js: JavaScript functions that put a shader together. Three.js turns them into WGSL for WebGPU and into GLSL for WebGL 2, so one source serves both. `ShaderMaterial` and `onBeforeCompile` do not work with this renderer.
+
+`new WorldMaterial({ key, shape, look, light, ...options })` is a standard material whose shader is written in steps. `shape` moves the corners. `look` changes `diffuseColor` and sets `relief` (a height in metres), `rough` and `shine`. `light` returns another lighting model. Materials with the same `key` share their program, so another look needs another key. The shadows of the clouds pass over all of them.
+
+TSL lets these mistakes pass without a word:
+
+- An expression is worked out where it is first used, not where it is written. If it reads something that gets another value in between, end it with `.toVar()`.
+- Inside an `If` that only some pixels enter, a graphics card cannot tell how fine a texture must be read, and WebGPU does not allow `dFdx` or a plain `texture(...)` there. Take them before it and keep the result with `.toVar()`. If that costs too much, call `grainOf(p)` before the `If` and `fbmWith(p, grain, times)` inside it, for `fbm(p.mul(times))`, or add `.level(0)` for a picture without smaller versions. An `If` that asks for uniforms alone is the same for every pixel, and there all is allowed.
+- An `Fn` with a layout, such as `{ p: 'vec2', return: 'float' }`, must not read a depth texture. WebGPU then gets the same point everywhere.
+- For a value that falls from 1 to 0 between `low` and `high` write `ebb(high, low, x)`. `smoothstep` with its limits the wrong way round is undefined, and some graphics cards return nothing useful.
+- Never divide by a distance that can be 0, nor take `pow` or `sqrt` of a number that can be negative. On the edge of a triangle, smoothed pixels get values from slightly outside it.
+- `dFdx` and `dFdy` compare neighbouring pixels. With WebGPU some graphics cards, such as Apple's, compare pixels of two triangles along the side that they share. The direction of a face, `cross(dFdx(p), dFdy(p))`, then belongs to neither, and a relief that depends on it gets a row of dark dots there. Flatten it with the second value of `bumped(relief, even)`, as `ground.js` does.
+
+`test/shaders.test.js` has three.js write every shader for both without a graphics card, and fails if a name does not exist or a texture is read as it must not be. Only a browser compiles them. Look at a change both with `?webgpu` and with `?webgl`: something can be wrong in one of them alone.
+
 ## Noise (`detail.js`)
 
-`DETAIL_GLSL` gives every shader the same small textures. `fbm(p)` is layered noise in 0..1, and one unit of `p` is about one blob. `cracks(p, width)` is 1 along the joints between cells. Being textures with mipmaps, they fade out when they get smaller than a pixel. Use them instead of noise computed in the shader, or distant walls shimmer. `underClouds(shader)` lets the shadows of the clouds pass over a standard material: call it last in `onBeforeCompile`.
+`fbm(p)` is layered noise in 0..1, and one unit of `p` is about one blob. `cracks(p, width)` is 1 along the joints between cells. Both read small textures with mipmaps, so they fade out when they get smaller than a pixel. Use them instead of noise computed in the shader, or distant walls shimmer. `SHARED` holds what every shader may read: the time, the night, the clouds and whether the camera is in a house.
 
 ## Surfaces (`surfaces.js`)
 
-`surface(name)` returns one shared `MeshStandardMaterial`. Each entry in `DETAIL` is GLSL that edits the colour `c`, the relief `h` in metres, the roughness `r` and the light it gives off, `shine`. It can read `uv` (metres, lined up between neighbouring parts), `rnd` (fixed for each part), `edge` (metres to the nearest edge) and `above` (metres over the ground, for dirt and splashes).
+`surface(name)` returns one shared `WorldMaterial`. Each entry in `DETAIL` is a function that edits the colour `c`, the relief `h` in metres, the roughness `r` and the light it gives off, `shine`. It can read `uv` (metres, lined up between neighbouring parts), `rnd` (fixed for each part), `edge` (metres to the nearest edge) and `above` (metres over the ground, for dirt and splashes).
 
 A new surface needs an entry in `DETAIL`, and optionally in `LOOK` (material settings) and `BEVEL` (edge radius).
-
-In every shader, write `ebb(high, low, x)` for a value that falls from 1 to 0 between `low` and `high`. `smoothstep` with its limits the wrong way round is undefined in GLSL, and some graphics cards return nothing useful.
 
 ## Rooms (`surfaces.js`, `interior.js`)
 
 A room is lit by its own fire, its lamp and the sky in its windows, without lights of three.js: `roomLight()` holds their places, and `surface(name, false, light)` returns a material for that room. Windows give daylight by the angle they fill as seen from each point, so the wall beside one is brighter than the far corner. The outer face of the door counts as street.
 
-Rooms on the ground floor are drawn while the camera is within about 30 m. Their panes are clear up to 15 m and by 24 m look like those of upper floors. The rooms above are drawn only while the camera is in their house, on the same floor or the next one; from the street their windows are dark by day and some are lit at night. After dark a room seen from the street is drawn brighter than from inside, as the eye would find it; `SHARED.uInside` is 1 for a camera in a house.
+Rooms on the ground floor are drawn while the camera is within about 30 m. Their panes are clear up to 15 m and by 24 m look like those of upper floors. What stands in them throws shadows only for a camera inside or within 9 m of the house (`SHADED`); the door always does, or the sun would shine through it. The rooms above are drawn only while the camera is in their house, on the same floor or the next one; from the street their windows are dark by day and some are lit at night. After dark a room seen from the street is drawn brighter than from inside, as the eye would find it; `SHARED.uInside` is 1 for a camera in a house.
 
 ## Ground and paths (`ground.js`, `paving.js`)
 
@@ -38,9 +53,9 @@ Grass, flowers and pebbles are drawn in square chunks, with simpler and fewer pl
 
 ## Sky and time of day (`sky.js`, `horizon.js`)
 
-`HOURS` lists light, sky and lamps by the height of the sun; what lies between two rows is blended. Change a row for another mood. At night the sky gives most of the light and `FINAL` lowers the contrast: moonlit walls must stay readable away from the lamps. The blue is kept out of rooms, or their firelight would look green; the softer contrast holds there too. `atmosphere.setHour(21)` moves the sun, but the lights of three.js belong to you: after it, make a new `createEnvironment` and set your directional light, as `setHour` in `main.js` does. `createEnvironment` lights the shade from the same colours, plus warm light from the ground.
+`HOURS` lists light, sky and lamps by the height of the sun; what lies between two rows is blended. Change a row for another mood. At night the sky gives most of the light and `FINAL` lowers the contrast: moonlit walls must stay readable away from the lamps. The blue is kept out of rooms, or their firelight would look green; the softer contrast holds there too. `atmosphere.setHour(21)` moves the sun, but the lights of three.js belong to you: after it, call `update()` on the environment and set your directional light, as `setHour` in `main.js` does. `createEnvironment` lights the shade from the same colours, plus warm light from the ground.
 
-`CLOUDS_GLSL` draws the clouds, for the sky and for its reflection in the sea. The thin veils above are noise. The cumulus along the horizon come from a panorama that `heapChannels` in `detail.js` paints once: round puffs that carry smaller puffs, on flat bases. It keeps which way their surface leans, not their colour, so the sun or the moon can light them from any side. For more, larger or lower clouds, change the numbers there.
+`cloudy(sky, direction)` draws the clouds, for the sky and for its reflection in the sea. The thin veils above are noise. The cumulus along the horizon come from a panorama that `heapChannels` in `detail.js` paints once: round puffs that carry smaller puffs, on flat bases. It keeps which way their surface leans, not their colour, so the sun or the moon can light them from any side. For more, larger or lower clouds, change the numbers there.
 
 `createHorizon` puts mountains and islets behind the world. Pass `horizon: false` to `buildWorld` to leave them out.
 
@@ -52,7 +67,9 @@ In this order: the scene in HDR, the water, occlusion at two scales together wit
 
 While the pipeline draws the scene, the alpha channel says what a surface is: 0.5 for grass and leaves, which lamps light on both sides, 1 for the rest, and 2 for rooms, which the lamps of the street do not reach through the walls. Leave the alpha of your own opaque materials at 1.
 
-The steps that read the picture limit it to values from 0 to 1000. Without that, one broken pixel (infinite or not a number) would turn into a black square, because bloom spreads it. In your own shaders, never divide by a distance that can be 0, nor take `pow` or `sqrt` of a number that can be negative: on the edge of a triangle, smoothed pixels get values from slightly outside it.
+The steps that read the picture limit it to values from 0 to 1000. Without that, one broken pixel (infinite or not a number) would turn into a black square, because bloom spreads it.
+
+The first picture of a world needs about 60 shader programs. `render` compiles them one after another, and the page stands still meanwhile. `await pipeline.prepare(scene, camera, water)` does it side by side and lets the page go on. Put a new pass in the list in `prepare` too, or the page stands still while it is compiled.
 
 ## Water (`water.js`)
 
@@ -82,6 +99,8 @@ A triangle smaller than a dot of the picture costs as much to colour as a large 
 - `byDistance(mesh, ranges, far)` picks for each copy of an instanced mesh by itself. Trees and rocks use it. It needs `update(eye, lens)` in every frame, which `view.update` calls.
 - `drawLevels(mesh, levels)` takes any number of versions. The ground has three, `LEVELS` in `ground.js`: farther away, parts that are nearly flat become one piece. The floor of the deep sea is coarse from everywhere.
 - The sea leaves out every second ring when the camera is high above it.
+
+Shadows are drawn from the sun, but as fine as they look from the camera of the last picture.
 
 `far` is in metres for a lens of 90 degrees, so zooming in brings the details back. From the air this saves a third of the triangles, and in a still picture the difference cannot be seen without enlarging it.
 

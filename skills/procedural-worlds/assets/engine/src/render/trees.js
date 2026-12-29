@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { stream } from '../core/random.js';
 import { HEAD, TREES } from '../world/recipes.js';
 import { cards, leafMaterial } from './leaves.js';
@@ -131,18 +131,18 @@ const LIGHT = 1.55;
 const pick = (list, s) => list[Math.floor(s.angle * 7) % list.length];
 const BUSHES = ['#5c7f36', '#6d8c3b', '#4f7434'], BLOOMS = ['#f3eef0', '#e2a3b8', '#eab95a', '#b9a0dc', '#e58a7c'];
 
-export function createTrees(world, uTime) {
-  const group = new THREE.Group(), parts = [], add = (kind, look, geometry, spots, color, far) => { const mesh = instanced(geometry, look.material ?? look, spots, color); mesh.customDepthMaterial = look.depth; mesh.name = kind; const part = byDistance(mesh, geometry.userData.ranges, far); parts.push(part); group.add(part.group); };
+export function createTrees(world) {
+  const group = new THREE.Group(), parts = [], add = (kind, look, geometry, spots, color, far) => { const mesh = instanced(geometry, look, spots, color); mesh.name = kind; const part = byDistance(mesh, geometry.userData.ranges, far); parts.push(part); group.add(part.group); };
   for (const [name, spots] of Object.entries(world.trees)) {
     if (!spots.length) continue;
-    const spec = SPECIES[name], look = leafMaterial(spec.leaves, uTime);
+    const spec = SPECIES[name], look = leafMaterial(spec.leaves);
     for (let variant = 0; variant < 3; variant++) {
       const own = spots.filter((s) => s.variant === variant); if (!own.length) continue;
       const { wood, leaves } = shapes(name, variant, spec.grow);
       add(`${name} wood`, surface(spec.wood), wood, own, (s, c) => c.set(spec.bark).multiplyScalar(s.tint), 22); add(name, look, leaves, own, (s, c) => c.set(pick(spec.leaf, s)).multiplyScalar(s.tint * LIGHT), 28);
     }
   }
-  const look = world.bushes.length && leafMaterial('shrub', uTime, { sway: 0.02 }), petals = world.bushes.length && leafMaterial('blossom', uTime, { sway: 0.02 });
+  const look = world.bushes.length && leafMaterial('shrub', { sway: 0.02 }), petals = world.bushes.length && leafMaterial('blossom', { sway: 0.02 });
   for (let variant = 0; variant < 3; variant++) {
     const own = world.bushes.filter((s) => s.variant === variant), flowering = own.filter((s) => Math.floor(s.angle * 100) % 5 < 2); if (!own.length) continue;
     const { leaves, blooms } = shapes('shrub', variant, shrub);

@@ -1,33 +1,75 @@
 # Using a world in a game
 
 ```js
+import * as THREE from 'three/webgpu';
+import { createPipeline } from './src/render/pipeline.js';
+import { createRenderer } from './src/render/renderer.js';
+import { createAtmosphere, createEnvironment, createSky } from './src/render/sky.js';
+import { createWater } from './src/render/water.js';
+import { buildWorld, disposeShared } from './src/world/build.js';
+import { generateWorld } from './src/world/generate.js';
+
+const renderer = await createRenderer({ onDeviceLost: startAgain });   // WebGPU or WebGL 2, whichever is faster on this device
+document.body.append(renderer.domElement); renderer.shadowMap.enabled = true;
 const atmosphere = createAtmosphere({ hour: 15.5 });  // sun, sky and haze; everything below reads it
+const pipeline = createPipeline(renderer, { atmosphere }), water = createWater({ atmosphere });
+const sky = createSky(atmosphere), environment = createEnvironment(renderer, atmosphere);
+scene.environment = environment.texture; scene.environmentIntensity = atmosphere.ambient;
+const sun = new THREE.DirectionalLight(atmosphere.sunColor, atmosphere.strength); scene.add(sky.mesh, sun, sun.target);
+sun.castShadow = true; sun.shadow.normalBias = 0.04; sun.shadow.mapSize.setScalar(pipeline.quality.shadow);
+Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 20, far: 340 });
+pipeline.setSize(innerWidth, innerHeight);            // before the first picture, and whenever the window changes
+
 const world = generateWorld('village', 26);           // plain data, always valid, throws if the recipe cannot work
-const view = buildWorld(world, { atmosphere });
-scene.add(view.root);
+const view = buildWorld(world, { atmosphere }); scene.add(view.root);
 water.setGround({ texture: view.groundMap, size: world.field.size, seabed: -9, river: view.river, whale: view.whale });
 pipeline.setWorld({ root: view.root, radius: world.radius * 1.3, lights: view.lights });   // shafts of sun and lamps
+
+function update(seconds) {
+  view.visitors = [player.position];                  // everyone who may pass a door, where they are in this frame
+  view.update(seconds, camera, 1);                    // wind, smoke, rooms, and how much grass to draw (0 to 1)
+  sky.update(seconds); water.update(seconds);         // clouds and waves
+  sun.target.position.copy(player.position);          // shadows fall around the player
+  sun.position.copy(player.position).addScaledVector(atmosphere.sunDirection, 160);
+  pipeline.uniforms.focus.value = camera.position.distanceTo(player.position);   // what is sharp at high quality
+}
+// behind the loading screen, with the player and the camera in their places
+update(0); await pipeline.prepare(scene, camera, water).catch(startAgain);
 // every frame
-view.visitors = [player.position];                    // everyone who may pass a door, where they are in this frame
-view.update(seconds, camera, density);                // wind, smoke, rooms, and how much grass to draw (0 to 1)
-water.update(seconds); pipeline.render(scene, camera, water);   // do not add the water to the scene yourself
+update(seconds); pipeline.render(scene, camera, water);   // do not add the water to the scene yourself
 // before showing another world
 view.dispose();                                       // frees this world, keeps shapes and materials shared by all
 // when the game no longer needs any world
 water.dispose(); sky.dispose(); pipeline.dispose(); environment.dispose(); disposeShared();
 ```
 
-`src/main.js` is a complete example: it also makes the `sky`, the `water`, the `environment` and the lights, and its Walk button puts you in the world on foot (`src/walk.js`).
+`scene`, `camera`, `player` and `startAgain` are the game's. `src/main.js` is a complete example, and its Walk button puts you in the world on foot (`src/walk.js`).
+
+## The renderer
+
+- The engine needs three.js 0.188 and its `WebGPURenderer`, which `createRenderer` makes. It also takes the options of three.js, such as `canvas`, or a `device` of WebGPU that the game shares with something else. Leave out `antialias`: the pipeline smooths the edges itself. In spite of its name that renderer also draws with WebGL 2. The game does not have to do anything: it gets WebGPU in Chrome, Edge and the other browsers built on Chromium, where that is faster, and WebGL 2
+  - on devices without WebGPU, or with only a part of it, as many phones,
+  - in Safari and in all browsers on an iPhone or iPad. They have WebGPU, but Safari 26.5 takes twice as long to start with it for the first time, and up to 2.4 times as long for a picture,
+  - in Firefox, whose WebGPU was not tried.
+- `renderer.backend.isWebGPUBackend` tells which one it is. `prefer: 'webgpu'` or `prefer: 'webgl'` asks for one of them, for tests or for a menu of the game. Without WebGPU the first gives WebGL 2 too.
+- The graphics card may give up at any time, because its driver restarts or a phone needs the memory. Three.js then stops drawing for good and calls `onDeviceLost`. Give `createRenderer` a function that saves the player's progress and starts the page again with `prefer: 'webgl'`. If WebGL 2 fails at once too, tell the player instead, or it never ends: `startAgain` in `main.js` does both. The same recipe and seed bring the world back.
+- A `WebGPURenderer` that the game already has will do: `await renderer.init()` before you give it to the engine. It must have the usual depth buffer, neither `reversedDepthBuffer` nor `logarithmicDepthBuffer`. Unlike `createRenderer` it may run on a device with only a part of WebGPU, where edges are not smoothed. Other versions of three.js were not tried, as TSL still changes from one to the next.
+- Import from `three/webgpu`, and shader functions from `three/tsl`. The usual materials work, `MeshStandardMaterial` for example. `ShaderMaterial`, `onBeforeCompile` and the passes of `EffectComposer` do not: write those in TSL.
+- **The classic `WebGLRenderer` cannot draw this version.** For a game that must stay on it, take [engine 0.1.1](https://github.com/proyecto26/procedural-island-skills/tree/7309047/skills/procedural-worlds/assets/engine), which looks the same and runs on three.js 0.160 to 0.186. The same recipe and seed give the same world in both.
+- `pipeline.prepare(scene, camera, water)` takes what `render` takes. It compiles the shaders of all that is in the world, in sight or not, side by side, and draws the first picture, while the page goes on. Without it the first `render` does so, and the page stands still for several seconds. What the game adds later is compiled when it is first drawn, which can hold up the game for a moment, so add it before, hidden if need be. Call it at the start and after another world, when the camera is in its place and everything was updated. Until it is done draw nothing, dispose of nothing, and leave the size and the environment as they are: `later` in `main.js` keeps such work for afterwards. The picture of the world before stays on the screen until then: see `show` in `main.js`. With WebGPU it fails if the device refuses a shader. Three.js would leave out all that needs it from then on, so go over to WebGL 2 as after a lost device. With WebGL 2 three.js only writes that to the console, as there is nothing else to go over to.
 
 ## What the pieces expect
 
 - Leave `view.root` at the origin, without scale. The ground shader, the water and `heightAt` use world coordinates.
 - Share one `atmosphere` between `createSky`, `createWater`, `createPipeline`, `createEnvironment` and `buildWorld`.
-- The lights of three.js are yours. Set your directional light from `atmosphere.sunDirection`, `sunColor` and `strength`, and set `scene.environmentIntensity` to `atmosphere.ambient`. After `atmosphere.setHour(...)`, set them again and make a new environment: `setHour` in `main.js` does it.
-- `createEnvironment` returns a render target: assign its `.texture` to `scene.environment` and call `.dispose()` on the target when finished. Making one takes a moment, so for a day that passes by itself renew it every few seconds, not every frame.
-- `createPipeline` takes over the renderer: tone mapping, exposure, pixel ratio and size. It draws to the screen. Call `pipeline.setSize` instead of `renderer.setSize`, and `pipeline.dispose()` when finished.
+- The lights of three.js are yours. Set your directional light from `atmosphere.sunDirection`, `sunColor` and `strength`, and set `scene.environmentIntensity` to `atmosphere.ambient`. After `atmosphere.setHour(...)`, set them again and update the environment: `setHour` in `main.js` does it.
+- `createEnvironment(renderer, atmosphere)` returns an object: assign its `texture` to `scene.environment`, call `update()` after a change of hour and `dispose()` when finished. An update takes a moment, so for a day that passes by itself do it every few seconds, not every frame.
+- `createPipeline` sets the exposure and the pixel ratio of the renderer, and maps the tones itself. It draws to the screen. Call `pipeline.setSize` instead of `renderer.setSize`, and `pipeline.dispose()` when finished.
+- At `high` quality the pipeline blurs what is much nearer or farther than `pipeline.uniforms.focus.value`, 20 m unless you set it. Give it the distance of what the player looks at in every frame. `pipeline.uniforms.blur.value` is how much, and 0 turns the blur off. Do that in a game seen through the eyes of the player, and from high in the air, where blur makes the world look like a toy: `frame` in `main.js` does both.
 - `view.update` picks plants, far trees and rooms for one camera. For a second picture of the same world, such as a mirror or a map from above, call it again with that camera and the same `seconds` just before you draw that picture.
-- If the game already has post-processing, keep it and leave out `pipeline.js`. Surfaces, plants and water work without it, but there are no lamps at night, no haze and no shafts of sun. Add ambient occlusion: much of the realism comes from it.
+- All worlds share one clock and one time of day, even with an atmosphere each. To draw two of them, call `setHour` and `view.update` of each one just before its picture.
+- What stands in the world stays where it is, so its places are not worked out again for every picture. Add your own things to the scene or to `view.root`, not to something in it. They stay yours: `view.dispose()` takes them out of the world and frees none of them.
+- If the game already has post-processing, keep it and leave out `pipeline.js`. Surfaces, plants and water work without it, but there are no lamps at night, no haze and no shafts of sun. Set `renderer.toneMapping` yourself, and add ambient occlusion: much of the realism comes from it.
 
 ## In a worker
 
@@ -94,20 +136,22 @@ Save `{ recipe, seed, version: VERSION }` and the player's progress separately. 
 
 ## Cost
 
-Time for a whole frame, waiting for the GPU, on an Apple M2 Max with Chrome, other programs open, and a screen of 1280 x 720 at pixel ratio 2. Medians of the four recipes for `high`, of a village and a town for the others:
+Time for a whole frame, waiting for the GPU, on an Apple M2 Max with Chrome. For the four recipes by day, from the air and from the sea, and then on foot:
 
-| Quality | Pixels drawn | Milliseconds |
-|---|---|---|
-| `high` | 1920 x 1080 | 12 to 17, on foot 9 to 13 |
-| `medium` | 1600 x 900 | 10 to 13, on foot 8 to 10 |
-| `low` | 1280 x 720 | 7 to 10, on foot 6 to 9 |
+| Quality | Pixels drawn | Milliseconds with WebGPU | With WebGL 2 |
+|---|---|---|---|
+| `high` | 1920 x 1080 | 6.4 to 7.5, on foot 5.2 to 6.9 | 7.6 to 8.6, on foot 5.8 to 7.7 |
+| `medium` | 1600 x 900 | 4.4 to 5.9, on foot 4.0 to 5.3 | 5.9 to 8.0, on foot 4.8 to 6.6 |
+| `low` | 1280 x 720 | 2.7 to 3.4, on foot 2.5 to 4.1 | 3.4 to 4.9, on foot 3.9 to 5.0 |
 
-After dark the lamps add up to 2 ms.
+After dark the lamps add about 1 ms. These are short bursts: this Mac slows its graphics card down when it draws without a pause, and a frame may then take twice as long.
 
-A frame at 60 per second has 16.7 ms. Slower machines need a lower quality: measure your own game on the slowest device you support. `window.__STATS__` in the example gives frames per second, draw calls and triangles.
+A frame at 60 per second has 16.7 ms. Slower machines need a lower quality: measure your own game on the slowest device you support. `window.__STATS__` in the example gives frames per second, draw calls and triangles. Three.js draws the shadows only once in each frame of the browser. If you draw several pictures in one, to measure or to make a film, call `renderer.updateFrame()` before each.
 
-A frame is 2.2 to 5.2 million triangles in 250 to 720 calls, counting shadows. `low` draws nearly as many as `high`, because most belong to buildings and trees. If triangles are the limit, use a recipe with fewer of both, or bring nearer the distances from which plainer shapes are drawn ("Less detail far away" in [rendering.md](rendering.md)). Each room is about 80,000 triangles in 40 meshes. That of the ground floor is drawn while the camera is within some 30 m or its door is open, those above only while the camera is in the house.
+A frame is 2.1 to 5.3 million triangles in 250 to 820 calls, counting shadows. `low` draws nearly as many as `high`, because most belong to buildings and trees. If triangles are the limit, use a recipe with fewer of both, or bring nearer the distances from which plainer shapes are drawn ("Less detail far away" in [rendering.md](rendering.md)).
 
-In Chrome, generating takes 0.6 to 1.1 s and building 0.7 to 1 s. Some seeds need several attempts: of 240 test worlds, made eight at a time, the slowest took 5.7 s. Do both behind a loading screen, or generate in a worker.
+If the processor is the limit, as it is on foot at `low`, the calls count. Each takes three.js 0.188 about 6 microseconds on this Mac, twice as long as the classic renderer. On foot some 4 in 10 are rooms. Each room is about 80,000 triangles in 40 meshes. That of the ground floor is drawn while the camera is within some 30 m or its door is open, and what stands in it throws shadows up to 9 m from the house. Those above are drawn only while the camera is in the house. If nobody goes in, `rooms: false` saves all of them.
+
+In Chrome, generating takes 0.6 to 1.1 s and building 0.7 to 1 s. Some seeds need several attempts: of 240 test worlds, made eight at a time, the slowest took 5.7 s. Do both behind a loading screen, or generate in a worker. The first start on a device compiles the shaders too. Until pictures ran smoothly it took 4 s in Chrome with WebGPU, 5 s with WebGL 2, and 9 s in Safari, where the page stands still meanwhile.
 
 For a fast game or a phone, start with `quality=low`, which removes bloom, blur, shafts of sun and reflections of the shore, shrinks shadows and draws 35% of the grass. When the world shares the GPU with other effects, lower these first: pixel ratio, reflections (`mirror`), haze (`mist`), occlusion (`ao`), grass.

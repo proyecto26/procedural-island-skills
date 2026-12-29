@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { drawSimply, withSimple } from '../render/simple.js';
 import { surface } from '../render/surfaces.js';
 

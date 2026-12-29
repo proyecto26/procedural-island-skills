@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createRandom, stream } from '../core/random.js';
 import { drawSimply } from './simple.js';
 import { surface } from './surfaces.js';

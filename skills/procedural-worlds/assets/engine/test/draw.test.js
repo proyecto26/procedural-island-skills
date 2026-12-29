@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { describe, expect, test } from 'vitest';
 import { stream } from '../src/core/random.js';
 import { Kit } from '../src/build/kit.js';
@@ -11,7 +11,7 @@ import { createAtmosphere, createSky } from '../src/render/sky.js';
 import { createPaving } from '../src/render/paving.js';
 import { createRocks } from '../src/render/plants.js';
 import { clock, heapChannels, HEAPS } from '../src/render/detail.js';
-import { byDistance, drawSimply } from '../src/render/simple.js';
+import { byDistance, drawLevels, drawSimply } from '../src/render/simple.js';
 import { SPECIES } from '../src/render/trees.js';
 import { buildFence, buildProp } from '../src/build/props.js';
 import { FENCES, insideProp, PROPS } from '../src/world/props.js';
@@ -100,24 +100,32 @@ describe('shapes with a simple version', () => {
   const build = (shape, places = [[0, 0, 0]]) => { const kit = new Kit(); for (const p of places) kit.add(shape, 'wood', p, [1, 1, 1], '#fff'); return kit.build().children; };
   /** The corners of the triangles that are drawn at the moment, three by three. */
   const drawn = ({ geometry: g }) => { const { start, count } = g.drawRange; return Array.from({ length: count }, (_, i) => { const v = g.index.getX(start + i); return new THREE.Vector3().fromBufferAttribute(g.attributes.position, v).sub(new THREE.Vector3().fromBufferAttribute(g.attributes.bevel, v).multiplyScalar(0.1)); }); };
-  const shade = (mesh, camera = new THREE.PerspectiveCamera()) => mesh.onBeforeShadow(null, mesh, camera);
+  /** The scene as a mesh gets it for the picture, and for the shadows, which three draws with a material of its own. */
+  const LOOK = { overrideMaterial: null }, SHADE = { overrideMaterial: { isShadowPassMaterial: true } }, shade = (mesh, sun = new THREE.PerspectiveCamera()) => mesh.onBeforeRender(null, SHADE, sun);
   test('the box is closed and faces outwards, with bevels and without', () => {
     const [mesh] = build('box'), check = (triangles) => {
       const at = drawn(mesh), edges = new Map(), key = (p) => p.toArray().map((x) => x.toFixed(3)).join(); expect(at.length / 3).toBe(triangles);
       for (let i = 0; i < at.length; i += 3) { const [a, b, c] = at.slice(i, i + 3); expect(b.clone().sub(a).cross(c.clone().sub(a)).dot(a.clone().add(b).add(c))).toBeGreaterThan(0); [[a, b], [b, c], [c, a]].forEach((e) => { const k = e.map(key).sort().join('|'); edges.set(k, (edges.get(k) ?? 0) + 1); }); }
       expect([...edges.values()].every((v) => v === 2)).toBe(true);
     };
-    check(44); shade(mesh); check(12); mesh.onAfterShadow(); check(44);
+    check(44); shade(mesh); check(12); mesh.onAfterRender(); check(44);
   });
   for (const shape of ['shingle', 'ball', 'ring']) test(`the simple ${shape} fills the same space with half the triangles or less`, () => {
     const [mesh] = build(shape), full = drawn(mesh); shade(mesh); const simple = drawn(mesh), size = (list) => new THREE.Box3().setFromPoints(list).getSize(new THREE.Vector3()).toArray();
     expect(simple.length).toBeLessThanOrEqual(full.length / 2); const [a, b] = [size(full), size(simple)]; a.forEach((x, i) => expect(Math.abs(b[i] - x)).toBeLessThan(0.13));
   });
-  const see = (mesh, camera, x) => { camera.position.set(x, 0, 0); camera.updateMatrixWorld(); mesh.onBeforeRender(null, null, camera); return mesh.geometry.drawRange.count; };
+  const see = (mesh, camera, x) => { camera.position.set(x, 0, 0); camera.updateMatrixWorld(); mesh.onBeforeRender(null, LOOK, camera); return mesh.geometry.drawRange.count; };
   test('it is drawn far away, and farther away through a long lens', () => {
     const [mesh] = build('box'), wide = new THREE.PerspectiveCamera(62), long = new THREE.PerspectiveCamera(20); wide.updateProjectionMatrix(); long.updateProjectionMatrix();
     expect([see(mesh, wide, 10), see(mesh, wide, 40), see(mesh, long, 40), see(mesh, long, 120), see(mesh, wide, 10)]).toEqual([132, 36, 132, 36, 132]);
     mesh.position.x = 100; mesh.updateMatrixWorld(); expect([see(mesh, wide, 10), see(mesh, wide, 95)]).toEqual([36, 132]);
+    // In a world three times as large the distance is, too.
+    mesh.position.x = 0; mesh.scale.setScalar(3); mesh.updateMatrixWorld(); expect([see(mesh, wide, 40), see(mesh, wide, 120)]).toEqual([132, 36]);
+  });
+  test('its shadow is as fine as it looks from the camera, wherever the sun stands', () => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), camera = new THREE.PerspectiveCamera(90), sun = new THREE.PerspectiveCamera(90), range = () => [mesh.geometry.drawRange.start, mesh.geometry.drawRange.count];
+    drawLevels(mesh, [{ far: 0, picture: [0, 30], shadow: [0, 24] }, { far: 20, picture: [30, 6], shadow: [30, 3] }]);
+    for (const [from, light, picture, shadow] of [[5, 90, [0, 30], [0, 24]], [60, 2, [30, 6], [30, 3]]]) { sun.position.x = light; sun.updateMatrixWorld(); see(mesh, camera, from); expect(range()).toEqual(picture); mesh.onAfterRender(); shade(mesh, sun); expect(range()).toEqual(shadow); mesh.onAfterRender(); expect(range()).toEqual([0, 30]); }
   });
   test('the clock of the shaders runs on without a skip, whatever the time of the game', () => {
     // One game after the other in the same page. The second begins a moment before its clock reaches 20 hours, the third half an hour before a multiple of 10.
@@ -126,12 +134,12 @@ describe('shapes with a simple version', () => {
     clock(5); const joined = clock(1.8e9 + 120); for (let s = -600; s <= 120; s += 30) clock(1.8e9 + 36000 + s); clock(7); expect(clock(1.8e9 + 120)).toBe(joined); expect(clock(5)).toBe(5);
   });
   test('it is whole again between two pictures, so a ray hits what heightAt and waterAt tell', () => {
-    const { mesh, map } = createGround(village, { value: 0 }), river = createRiverGeometry(village), stream = new THREE.Mesh(river, new THREE.MeshBasicMaterial()), camera = new THREE.PerspectiveCamera(60), ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)); map.dispose(); drawSimply(stream, river.userData.ranges, 30);
+    const { mesh, map } = createGround(village), river = createRiverGeometry(village), stream = new THREE.Mesh(river, new THREE.MeshBasicMaterial()), camera = new THREE.PerspectiveCamera(60), ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)); map.dispose(); drawSimply(stream, river.userData.ranges, 30);
     camera.position.set(0, 300, 0); camera.updateMatrixWorld(); const meshes = [...mesh.children, stream], hit = (on, x, z) => { ray.ray.origin.set(x, 90, z); return ray.intersectObjects(on)[0].point.y; }, spots = [[-27.13621, -40.4546], [31, 12.3], [-8.7, 22.1]], wet = village.river.points[20];
-    for (const o of meshes) { o.updateMatrixWorld(); o.onBeforeRender(null, null, camera); } const far = spots.map(([x, z]) => hit(mesh.children, x, z)); for (const o of meshes) o.onAfterRender();
+    for (const o of meshes) { o.updateMatrixWorld(); o.onBeforeRender(null, LOOK, camera); } const far = spots.map(([x, z]) => hit(mesh.children, x, z)); for (const o of meshes) o.onAfterRender();
     spots.forEach(([x, z]) => expect(hit(mesh.children, x, z)).toBeCloseTo(village.field.heightAt(x, z), 4)); expect(hit([stream], wet.x, wet.z)).toBeCloseTo(village.field.waterAt(wet.x, wet.z), 1); expect(far.some((y, i) => Math.abs(y - village.field.heightAt(...spots[i])) > 0.01)).toBe(true);
     // A mesh that gets another shape, as the river of the next world, has nothing left of the first.
-    const next = new THREE.BoxGeometry(); stream.geometry = next; river.setDrawRange(0, 7); stream.onBeforeRender(null, null, camera); stream.onAfterRender(); expect(river.drawRange).toEqual({ start: 0, count: 7 }); expect(next.drawRange.count).toBeGreaterThan(7);
+    const next = new THREE.BoxGeometry(); stream.geometry = next; river.setDrawRange(0, 7); stream.onBeforeRender(null, LOOK, camera); stream.onAfterRender(); expect(river.drawRange).toEqual({ start: 0, count: 7 }); expect(next.drawRange.count).toBeGreaterThan(7);
   });
   test('every tree is drawn once, in full or simply by its own distance', () => {
     const m = new THREE.Matrix4(), color = new THREE.Color();
@@ -139,7 +147,7 @@ describe('shapes with a simple version', () => {
       const { full, simple } = g.userData.ranges, trees = new THREE.InstancedMesh(g, undefined, 3), what = `${name} ${part}`; expect(simple[1], what).toBeGreaterThan(100); expect(simple[1], what).toBeLessThan(full[1] * 0.55); expect(Math.max(full[0] + full[1], simple[0] + simple[1]), what).toBe(g.index.count);
       [0, 40, 300].forEach((x, i) => { trees.setMatrixAt(i, m.identity().setPosition(x, 0, 0)); trees.setColorAt(i, color.setRGB(x, 0, 0)); });
       const { group, update } = byDistance(trees, g.userData.ranges, 20), range = () => [g.drawRange.start, g.drawRange.count];
-      const seen = () => group.children.map((mesh) => { mesh.onBeforeRender(); const now = range(); mesh.onAfterRender(); expect(range()).toEqual(full); mesh.onBeforeShadow(); expect(range()).toEqual(simple); mesh.onAfterShadow(); expect(range()).toEqual(full); return [now, Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); mesh.getColorAt(i, color); expect(color.r).toBe(m.elements[12]); return m.elements[12]; })]; });
+      const seen = () => group.children.map((mesh) => { mesh.onBeforeRender(null, LOOK); const now = range(); mesh.onAfterRender(); expect(range()).toEqual(full); mesh.onBeforeRender(null, SHADE); expect(range()).toEqual(simple); mesh.onAfterRender(); expect(range()).toEqual(full); return [now, Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); mesh.getColorAt(i, color); expect(color.r).toBe(m.elements[12]); return m.elements[12]; })]; });
       expect(seen()).toEqual([[full, [0, 40, 300]], [simple, []]]); update({ x: 5, y: 0, z: 0 }, 1); expect(seen()).toEqual([[full, [0]], [simple, [40, 300]]]);
       update({ x: 5, y: 0, z: 0 }, 2); expect(seen()).toEqual([[full, [0, 40]], [simple, [300]]]); update({ x: 310, y: 0, z: 0 }, 1); expect(seen()).toEqual([[full, [300]], [simple, [0, 40]]]);
       // Just inside the border it stays as it was, or it would flicker.
@@ -170,13 +178,13 @@ describe('shapes with a simple version', () => {
     for (const i of turned) { expect(before[i][1]).toBe(z); expect(after[i][0]).toBeCloseTo(x, 4); expect(after[i][1]).toBeCloseTo(z - (before[i][0] - x), 4); }
   });
   test('the ground is drawn in squares that cover it once, at every level of detail and without cracks between them', () => {
-    const world = generateWorld('town', 12), { mesh, map } = createGround(world, { value: 0 }), { cells, resolution: n, heights, path } = world.field, camera = new THREE.PerspectiveCamera(), counts = []; map.dispose(); expect(mesh.children).toHaveLength(16);
+    const world = generateWorld('town', 12), { mesh, map } = createGround(world), { cells, resolution: n, heights, path } = world.field, camera = new THREE.PerspectiveCamera(), counts = []; map.dispose(); expect(mesh.children).toHaveLength(16);
     const border = (p, q) => [(k) => k % n === 0, (k) => k % n === n - 1, (k) => k < n, (k) => k >= n * (n - 1)].some((on) => on(p) && on(q));
     // Through a long lens, from two distances, and from beside the island, where each square has a level of its own.
     for (const [from, lens, off] of [[[0, 0, 0], 10, 0], [[0, 100, 0], 70, 0.08], [[0, 500, 0], 90, 0.2], [[150, 5, 0], 90, 0.2]]) {
       camera.position.set(...from); camera.fov = lens; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); const sides = new Map(); let area = 0, count = 0, turned = 0, shaded = 0, unshaded = -9, most = 0, lost = 0;
       for (const square of mesh.children) {
-        const { geometry: g } = square, index = g.index.array; square.onBeforeShadow(null, square, camera); const dry = { ...g.drawRange }; square.onAfterShadow(); square.onBeforeRender(null, null, camera); const { start, count: length } = g.drawRange; expect(dry.start).toBe(start); shaded += dry.count / 3; count += length / 3;
+        const { geometry: g } = square, index = g.index.array; square.onBeforeRender(null, LOOK, camera); shade(square); const dry = { ...g.drawRange }; square.onBeforeRender(null, LOOK, camera); const { start, count: length } = g.drawRange; expect(dry.start).toBe(start); shaded += dry.count / 3; count += length / 3;
         for (let i = start; i < start + length; i += 3) {
           const t = [...index.subarray(i, i + 3)], x = t.map((k) => k % n), z = t.map((k) => Math.floor(k / n)), twice = (z[1] - z[0]) * (x[2] - x[0]) - (x[1] - x[0]) * (z[2] - z[0]); area += twice / 2; if (twice <= 0) turned++;
           for (const [p, q] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) { const key = p < q ? p * n * n + q : q * n * n + p; sides.set(key, (sides.get(key) ?? 0) + 1); }
@@ -211,12 +219,6 @@ describe('buildings', () => {
 
 test('what lies behind the rest is drawn after it: ground, horizon, sky', () => {
   // Their shaders are the dearest, so they colour only what stays visible.
-  const air = createAtmosphere(), { mesh, map } = createGround(village, { value: 0 }), far = createHorizon(air, 1), sky = createSky(air), order = (list) => new Set(list.map((o) => o.renderOrder)); map.dispose();
+  const air = createAtmosphere(), { mesh, map } = createGround(village), far = createHorizon(air, 1), sky = createSky(air), order = (list) => new Set(list.map((o) => o.renderOrder)); map.dispose();
   expect([order(mesh.children), order(far.group.children), order([sky.mesh])]).toEqual([new Set([1]), new Set([2]), new Set([3])]); expect(sky.mesh.material.depthWrite).toBe(false); far.dispose(); sky.dispose();
-});
-
-test('three still has the shader chunks the materials edit', () => {
-  const { vertexShader: v, fragmentShader: f } = THREE.ShaderLib.standard;
-  for (const chunk of ['common', 'beginnormal_vertex', 'begin_vertex']) expect(v).toContain(`#include <${chunk}>`);
-  for (const chunk of ['common', 'color_fragment', 'roughnessmap_fragment', 'normal_fragment_begin', 'normal_fragment_maps', 'lights_fragment_end']) expect(f).toContain(`#include <${chunk}>`);
 });

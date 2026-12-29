@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 - 2026-12-28
+
+- Draws with WebGPU in Chrome, Edge and other browsers built on Chromium, and with WebGL 2 by itself everywhere else: on devices without WebGPU or with only a part of it, in Safari and in Firefox. The same worlds, and the same look. Add `?webgpu` or `?webgl` to the address of the demo to compare. If the graphics card gives up or refuses a shader, the demo starts again with WebGL 2.
+- At high quality a picture takes 10 to 23% less time with WebGPU, and 3 to 14% less with WebGL 2, measured in Chrome on an Apple M2 Max. The processor has more to do than before. At low quality on foot, where it is the limit, a picture takes up to 43% longer with WebGL 2: 4 to 5 ms instead of 3.
+- In Chrome the first world is there after 4 to 5 s instead of 7, and the page goes on meanwhile. `pipeline.prepare` compiles the shaders of a world side by side, also those of what is out of sight, so that a whale or the first room does not hold up the game when it appears. Safari takes as long as before.
+- What stands in a room throws shadows only for a camera within 9 m of the house.
+- No more false dark bands on the far sea.
+
+For a game that uses 0.1:
+
+- It needs three.js 0.188 and its `WebGPURenderer`: `await createRenderer()` makes one. The classic `WebGLRenderer` cannot draw this version; 0.1.1 stays available for it.
+- `createEnvironment` returns an object with `texture`, `update()` and `dispose()`, instead of a render target.
+- Shaders are written in TSL instead of GLSL. An own entry in `DETAIL`, or a material with `underClouds`, has to be written again.
+- `createGround`, `createCover`, `createTrees`, `createRooms`, `createSmoke`, `createFlames` and `createWhale` no longer take a clock. `view.update`, `sky.update` and `water.update` set the one that all share.
+- `view.dispose()` takes out what a game has added to `view.root`, and no longer frees it.
+- Recipes, seeds, saves and collisions are the same.
+
 ## 0.1.1 - 2026-12-28
 
 - No more black squares over the sea. One broken pixel on the edge of a wave was enough, because bloom spread it over the picture.

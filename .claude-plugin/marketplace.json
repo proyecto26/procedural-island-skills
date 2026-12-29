@@ -9,7 +9,7 @@
     {
       "name": "procedural-island-skills",
       "description": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "source": "./"
     }
   ]

@@ -1,6 +1,10 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 
-const eye = new THREE.Vector3(), ball = new THREE.Sphere();
+const eye = new THREE.Vector3(), middle = new THREE.Vector3(), edge = new THREE.Vector3();
+/** The camera of the last picture. Shadows are drawn from the sun, but only as fine as they look from here. */
+let viewer = null;
+/** Three calls onBeforeRender in both passes: this tells them apart. */
+const shades = (scene) => scene.overrideMaterial?.isShadowPassMaterial === true;
 
 /** Puts a simpler version of a shape behind it, in the same lists. Both need the same attributes, and both an index or neither. */
 export function withSimple(shape, simple) {
@@ -23,12 +27,18 @@ export function drawLevels(mesh, levels) {
   // It may get another geometry later, so ask for it every time.
   const sphere = () => { const sized = mesh.isInstancedMesh ? mesh : mesh.geometry; if (!sized.boundingSphere) sized.computeBoundingSphere(); return sized.boundingSphere; }, use = (range) => mesh.geometry.setDrawRange(...range), [near] = levels;
   const at = (camera) => {
-    mesh.worldToLocal(eye.setFromMatrixPosition(camera.matrixWorld)); const away = ball.copy(sphere()).distanceToPoint(eye) / camera.projectionMatrix.elements[5];
+    // In metres of the mesh, even if the whole world has been made larger or smaller.
+    const { center, radius } = sphere(), { matrixWorld } = mesh, metre = edge.setFromMatrixColumn(matrixWorld, 0).length();
+    const away = (eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(middle.copy(center).applyMatrix4(matrixWorld)) / metre - radius) / camera.projectionMatrix.elements[5];
     let level = near; for (const next of levels) if (away > next.far) level = next; return level;
   };
   sphere(); use(near.picture);
-  mesh.onBeforeShadow = (_, object, camera) => use(at(camera).shadow); mesh.onBeforeRender = (_, scene, camera) => use(at(camera).picture);
-  mesh.onAfterShadow = mesh.onAfterRender = () => use(near.picture);
+  mesh.onBeforeRender = (_, scene, camera) => {
+    if (shades(scene)) return use((viewer ? at(viewer) : near).shadow);
+    if (!scene.overrideMaterial) viewer = camera;
+    use(at(camera).picture);
+  };
+  mesh.onAfterRender = () => use(near.picture);
 }
 
 /** Draws the simple version of a shape in shadows, and in the picture when it is too far away to tell. `ranges` are those of `withSimple`. */
@@ -42,10 +52,10 @@ export function drawSimply(mesh, { full, simple }, far = 16) { drawLevels(mesh, 
 export function byDistance(mesh, { full, simple }, far) {
   const { geometry, count } = mesh, at = mesh.instanceMatrix.array.slice(), colors = mesh.instanceColor?.array.slice(), away = new Uint8Array(count), rest = new THREE.InstancedMesh(geometry, mesh.material, count), group = new THREE.Group();
   if (colors) rest.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colors.length), 3);
-  mesh.computeBoundingSphere(); for (const k of ['boundingSphere', 'name', 'castShadow', 'receiveShadow', 'customDepthMaterial']) rest[k] = mesh[k];
+  mesh.computeBoundingSphere(); for (const k of ['boundingSphere', 'name', 'castShadow', 'receiveShadow']) rest[k] = mesh[k];
   // They share one shape. Whenever nothing is being drawn it shows the full one.
-  const use = (range) => () => geometry.setDrawRange(...range); use(full)();
-  mesh.onBeforeRender = use(full); rest.onBeforeRender = use(simple); rest.onAfterRender = use(full); for (const m of [mesh, rest]) { m.onBeforeShadow = use(simple); m.onAfterShadow = use(full); }
+  const use = (range) => geometry.setDrawRange(...range); use(full);
+  mesh.onBeforeRender = (_, scene) => use(shades(scene) ? simple : full); rest.onBeforeRender = () => use(simple); mesh.onAfterRender = rest.onAfterRender = () => use(full);
   const sort = () => {
     const n = [0, 0]; for (let i = 0; i < count; i++) { const to = away[i] ? rest : mesh, j = n[away[i]]++; to.instanceMatrix.array.set(at.subarray(i * 16, i * 16 + 16), j * 16); if (colors) to.instanceColor.array.set(colors.subarray(i * 3, i * 3 + 3), j * 3); }
     [mesh, rest].forEach((m, k) => { m.count = n[k]; m.visible = n[k] > 0; m.instanceMatrix.needsUpdate = true; if (colors) m.instanceColor.needsUpdate = true; });

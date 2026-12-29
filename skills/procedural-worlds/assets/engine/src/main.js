@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseSeed } from './core/random.js';
 import { generateWorld } from './world/generate.js';
@@ -7,14 +7,21 @@ import { walkAt } from './world/walk.js';
 import { whaleEvents } from './world/whale.js';
 import { buildWorld } from './world/build.js';
 import { createPipeline } from './render/pipeline.js';
+import { createRenderer } from './render/renderer.js';
 import { createAtmosphere, createEnvironment, createSky } from './render/sky.js';
 import { createWater } from './render/water.js';
 import { createWalker } from './walk.js';
 
 const params = new URLSearchParams(location.search), $ = (id) => document.querySelector(id);
-const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true; renderer.info.autoReset = false;
+// WebGPU or WebGL 2, whichever is faster here. `?webgpu` and `?webgl` ask for one of them.
+const renderer = await createRenderer({ prefer: ['webgpu', 'webgl'].find((k) => params.has(k)), onDeviceLost: startAgain });
+renderer.shadowMap.enabled = true;
 document.body.prepend(renderer.domElement);
+/** When the graphics card gives up, three.js stops drawing for good. The address holds the world, so the page starts again, with WebGL 2. If that gives up at once too, it is left to the visitor, or it would never end. */
+function startAgain() {
+  if (params.has('webgl') && performance.now() < 20000) { $('#lost').hidden = false; return; }
+  const again = new URLSearchParams(location.search); again.delete('webgpu'); again.set('webgl', ''); location.search = again;
+}
 const atmosphere = createAtmosphere(), pipeline = createPipeline(renderer, { atmosphere, quality: params.get('quality') ?? 'high' });
 const scene = new THREE.Scene(), sky = createSky(atmosphere), water = createWater({ atmosphere });
 const sun = new THREE.DirectionalLight();
@@ -27,12 +34,12 @@ const walker = createWalker(camera, renderer.domElement), EXPOSURE = renderer.to
 /** Moves the sun. Everything reads the atmosphere, except the lights of three.js, which are set here. */
 let around;
 function setHour(hour) {
-  atmosphere.setHour(hour); around?.dispose(); around = createEnvironment(renderer, atmosphere);
+  atmosphere.setHour(hour); around = around?.update() ?? createEnvironment(renderer, atmosphere);
   scene.environment = around.texture; scene.environmentIntensity = atmosphere.ambient;
   sun.color.copy(atmosphere.sunColor); sun.intensity = atmosphere.strength;
 }
 const hour = Number(params.get('hour') ?? atmosphere.hour); setHour(Number.isFinite(hour) ? hour : atmosphere.hour);
-$('#hour').value = atmosphere.hour; $('#hour').oninput = () => setHour(Number($('#hour').value));
+const dial = () => setHour(Number($('#hour').value)); $('#hour').value = atmosphere.hour; $('#hour').oninput = () => later(dial);
 
 /** Where the camera starts: `away` metres from the middle and `up` metres over it, with light from the side, and neither a mountain nor a wood in the way. */
 function viewFrom({ field, center: c }, away, up, look) {
@@ -44,10 +51,15 @@ function viewFrom({ field, center: c }, away, up, look) {
   }
   const x = c.x + Math.sin(best) * away, z = c.z + Math.cos(best) * away; return new THREE.Vector3(x, Math.max(c.y + up, field.heightAt(x, z) + 3), z);
 }
-let world, view;
-function show(recipe, seed) {
-  view?.dispose(); walk(false); follow(false);
-  const started = performance.now(); world = generateWorld(recipe, seed); const generated = performance.now();
+let world, view, asked = 0, ready, drawing = false; const waiting = new Set();
+/** Does what needs the renderer as soon as no shaders are being made, and once, however often it was asked for meanwhile. */
+async function later(work) { if (waiting.has(work)) return; waiting.add(work); let was; do { was = ready; await was; } while (was !== ready); waiting.delete(work); work(); }
+/** Makes another world. The last picture stays until the shaders of the new one are there. */
+async function show(recipe, seed) {
+  // Of several in a row only the last is made.
+  const turn = ++asked; await ready; if (turn !== asked) return;
+  const started = performance.now(), next = generateWorld(recipe, seed), generated = performance.now();
+  drawing = false; walk(false); follow(false); view?.dispose(); world = next;
   view = buildWorld(world, { atmosphere }); scene.add(view.root);
   water.setGround({ texture: view.groundMap, size: world.field.size, seabed: -9, river: view.river, whale: view.whale });
   pipeline.setWorld({ root: view.root, radius: world.radius * 1.3, lights: view.lights });
@@ -56,6 +68,10 @@ function show(recipe, seed) {
   $('#whale').hidden = !world.whale;
   history.replaceState(null, '', `?${new URLSearchParams({ ...Object.fromEntries(params), world: recipe, seed })}`);
   window.__WORLD__ = { world, view, camera, controls, renderer, scene, show, setHour, atmosphere, pipeline, water, walker, walk, frame, times: { generate: Math.round(generated - started), build: Math.round(performance.now() - generated) } };
+  // Everything goes to its place first, as what is far away or indoors is not drawn.
+  frame(before);
+  // If it fails, WebGL 2 may do better. There is nothing else after that, so it draws what it can.
+  ready = pipeline.prepare(scene, camera, water).catch((error) => { console.error(error); if (renderer.backend.isWebGPUBackend) startAgain(); }); await ready; drawing = turn === asked;
 }
 /** Swims along with the whale, seen from the open sea with the island behind it, or goes back to where the camera was. */
 let along = null, skipped = 0;
@@ -78,12 +94,11 @@ function walk(on) {
 $('#walk').onclick = () => { walk(!walker.on); $('#walk').blur(); }; addEventListener('keydown', (e) => { if (e.code === 'Escape' && walker.on) walk(false); });
 $('#whale').onclick = () => { follow(!along); $('#whale').blur(); };
 $('#recipe').append(...Object.keys(RECIPES).map((k) => new Option(k, k)));
-const start = params.get('world'); show(start in RECIPES ? start : 'village', parseSeed(params.get('seed'), 26));
 $('#recipe').onchange = $('#seed').onchange = () => show($('#recipe').value, parseSeed($('#seed').value, world.seed));
 $('#next').onclick = () => show(world.recipe, Math.floor(Math.random() * 100000));
 
 const resize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); pipeline.setSize(innerWidth, innerHeight); };
-addEventListener('resize', resize); resize();
+addEventListener('resize', () => later(resize)); resize();
 let frames = 0, last = performance.now(), before = 0; const ahead = new THREE.Vector3();
 function frame(ms) {
   const passed = Math.min(0.1, (ms - before) / 1000), seconds = ms / 1000 + skipped; before = ms;
@@ -98,7 +113,9 @@ function frame(ms) {
   if (sun.shadow.camera.right !== reach) { Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 20, far: 340 }); sun.shadow.camera.updateProjectionMatrix(); }
   sky.update(seconds); water.update(seconds); view.update(seconds, camera, { low: 0.35, medium: 0.7, high: 1 }[params.get('quality') ?? 'high']);
   pipeline.uniforms.focus.value = distance; pipeline.uniforms.blur.value = walker.on ? 0 : pipeline.quality.blur * THREE.MathUtils.clamp(1.4 - distance / 40, 0, 1);
-  renderer.info.reset(); pipeline.render(scene, camera, water);
-  if (++frames === 60) { window.__STATS__ = { fps: Math.round(60000 / (performance.now() - last)), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }; frames = 0; last = performance.now(); }
+  if (!drawing) return;
+  pipeline.render(scene, camera, water);
+  if (++frames === 60) { window.__STATS__ = { fps: Math.round(60000 / (performance.now() - last)), calls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles }; frames = 0; last = performance.now(); }
 }
+const start = params.get('world'); await show(start in RECIPES ? start : 'village', parseSeed(params.get('seed'), 26));
 renderer.setAnimationLoop(frame);

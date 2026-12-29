@@ -1,11 +1,11 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { stream } from '../core/random.js';
 import { disposeShapes, Kit, vary } from '../build/kit.js';
 import { buildBridge } from '../build/bridges.js';
 import { buildBuilding } from '../build/buildings.js';
 import { createRooms } from '../build/interior.js';
 import { buildFence, buildProp } from '../build/props.js';
-import { clock, disposeDetails } from '../render/detail.js';
+import { clock, disposeDetails, SHARED } from '../render/detail.js';
 import { createGround } from '../render/ground.js';
 import { createHorizon, disposeHorizon } from '../render/horizon.js';
 import { createPaving } from '../render/paving.js';
@@ -34,6 +34,15 @@ function dock(kit, r, { x, y, z, angle, length }) {
   });
 }
 
+/** What never moves within its world. Three works out the place of each object again for every picture, and a town has thousands; this does so only when the world as a whole has moved. */
+class Still extends THREE.Group {
+  #was = new THREE.Matrix4().makeScale(0, 0, 0);
+  updateMatrixWorld() {
+    this.updateWorldMatrix(false, false, true); if (this.matrixWorld.equals(this.#was)) return;
+    this.#was.copy(this.matrixWorld); super.updateMatrixWorld(true);
+  }
+}
+
 /** Frees the shapes, materials and pictures that all worlds share. Only after the last world is disposed. */
 export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePictures(); disposeTrees(); disposeHorizon(); disposeDetails(); }
 
@@ -43,28 +52,29 @@ export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePic
  * houses, for a game in which nobody goes in. `visitors` is a list of places { x, y, z }, where people's feet are: doors open for them.
  */
 export function buildWorld(world, { atmosphere, horizon = true, rooms = true }) {
-  const root = new THREE.Group(), eye = new THREE.Vector3(), uTime = { value: 0 }, kit = new Kit(), r = stream(world.seed, 'fittings');
+  const root = new THREE.Group(), still = new Still(), eye = new THREE.Vector3(), kit = new Kit(), r = stream(world.seed, 'fittings');
   kit.open = rooms; const buildings = world.buildings.map((b) => { let leaves; kit.floor = b.y; kit.at([b.x, b.y, b.z], [b.angle], () => { leaves = buildBuilding(kit, b.plan); }); return { ...b, ...leaves }; });
   for (const l of world.lamps) lamp(kit, r, l);
   if (world.dock) dock(kit, r, world.dock);
   const things = stream(world.seed, 'props'); for (const p of world.props) buildProp(kit, things, p, world.field); for (const f of world.fences) buildFence(kit, things, f);
   const spans = stream(world.seed, 'spans'); for (const b of world.bridges) buildBridge(kit, spans, b);
-  const ground = createGround(world, uTime), cover = createCover(world, uTime), trees = createTrees(world, uTime), rocks = createRocks(world), apart = [...trees.parts, ...rocks.parts];
+  const ground = createGround(world), cover = createCover(world), trees = createTrees(world), rocks = createRocks(world), apart = [...trees.parts, ...rocks.parts];
   const far = horizon && createHorizon(atmosphere, world.seed);
-  root.add(ground.mesh, createPaving(world), kit.build(), trees.group, rocks.group, cover.group);
-  const inside = rooms && createRooms(buildings, kit, uTime); if (inside) root.add(inside.group);
-  const smoke = createSmoke(kit.smoke, uTime, atmosphere); root.add(smoke.mesh, createFlames(kit.fires, uTime));
-  if (far) root.add(far.group);
-  const whale = world.whale && createWhale(world.whale, uTime, atmosphere); if (whale) { root.add(whale.group); whale.update(0); }
+  root.add(still); still.add(ground.mesh, createPaving(world), kit.build(), trees.group, rocks.group, cover.group);
+  const inside = rooms && createRooms(buildings, kit); if (inside) still.add(inside.group);
+  const smoke = createSmoke(kit.smoke, atmosphere); still.add(smoke.mesh, createFlames(kit.fires));
+  if (far) still.add(far.group);
+  const whale = world.whale && createWhale(world.whale, atmosphere); if (whale) { root.add(whale.group); whale.update(0); }
   root.updateMatrixWorld(true);
   const river = world.river && createRiverGeometry(world);
   const view = {
     root, river, whale, groundMap: ground.map, parts: kit.count, lights: kit.lights, visitors: [], rooms: inside ? inside.rooms : [],
-    update(time, camera, density) { uTime.value = clock(time); cover.update(camera, density); camera.getWorldPosition(eye); for (const part of apart) part.update(eye, camera.projectionMatrix.elements[5]); smoke.update(); far && far.update(); inside && inside.update(time, camera, view.visitors); whale && whale.update(time); },
-    dispose() { root.removeFromParent(); ground.map.dispose(); river?.dispose(); inside && inside.dispose(); whale && whale.dispose();
-      // Shapes and surfaces marked `shared` serve every world. The rest belongs to this one.
+    update(time, camera, density) { SHARED.uTime.value = clock(time); cover.update(camera, density); camera.getWorldPosition(eye); for (const part of apart) part.update(eye, camera.projectionMatrix.elements[5]); smoke.update(); far && far.update(); if (inside) inside.update(time, camera, view.visitors); else SHARED.uInside.value = 0; whale && whale.update(time); },
+    dispose() { root.removeFromParent(); root.clear(); ground.map.dispose(); river?.dispose(); inside && inside.dispose(); whale && whale.dispose();
+      // Shapes and surfaces marked `shared` serve every world. The rest belongs to this one, but for what the game has added.
       const owned = new Set(cover.owned);
-      root.traverse((o) => { if (o.isInstancedMesh) owned.add(o); for (const part of [o.geometry, o.material, o.customDepthMaterial]) if (part && !part.userData.shared) owned.add(part); });
+      // A mesh is freed too, even if its shape and surface are shared: the renderer remembers all that it has drawn, and with one mesh the whole world.
+      still.traverse((o) => { if (o.isMesh) owned.add(o); for (const part of [o.geometry, o.material]) if (part && !part.userData.shared) owned.add(part); });
       for (const part of owned) part.dispose();
     },
   };
