@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { diffuseColor, Discard, float, Fn, fwidth, max, mix, normalViewGeometry, positionGeometry, referenceAttribute, sin, vec3, vec4 } from 'three/tsl';
+import { diffuseColor, Discard, float, Fn, fwidth, max, min, mix, normalViewGeometry, positionGeometry, referenceAttribute, sin, vec3, vec4 } from 'three/tsl';
 import { stream } from '../core/random.js';
 import { SHARED } from './detail.js';
 import { WorldLight, WorldMaterial } from './material.js';
@@ -116,15 +116,21 @@ function picture(kind) {
 }
 export function disposePictures() { for (const t of pictures.values()) t.dispose(); pictures.clear(); }
 
+/** Where the wind blows to. */
+export const WIND = new THREE.Vector3(0.8, 0, 0.55).normalize();
+
 const winds = new Map();
 /** A `positionNode` for copies of what grows, moved by the wind: the whole plant sways from its foot, and its leaves flutter. Shadows follow it. */
 export function windy(sway, flutter = 0) {
   const key = `${sway}:${flutter}`; if (winds.has(key)) return winds.get(key);
   const moved = Fn(() => {
-    const copy = referenceAttribute('instanceMatrix', 'mat4'), root = copy[3].xyz, { uTime } = SHARED, p = positionGeometry, to = p.toVar();
+    const copy = referenceAttribute('instanceMatrix', 'mat4'), root = copy[3].xyz, { uTime, uWind } = SHARED, p = positionGeometry, to = p.toVar();
     const gust = sin(uTime.mul(1.3).add(root.x.mul(0.12)).add(root.z.mul(0.17))).mul(0.6).add(sin(uTime.mul(3.1).add(root.x.mul(0.5)).add(p.y.mul(1.7)).add(p.x.mul(2))).mul(0.4));
-    to.addAssign(vec3(0.8, 0, 0.55).mul(gust).mul(sway).mul(max(p.y, 0)));
-    if (flutter) to.addAssign(sin(uTime.mul(vec3(4.1, 5.3, 3.7)).add(p.yzx.mul(vec3(5, 7, 6))).add(root.x)).mul(flutter));
+    // Stronger than usual, it comes in waves that run over the land: plants lean, and rise again behind each wave.
+    const storm = max(uWind.sub(1), 0).toVar(), along = root.x.mul(WIND.x).add(root.z.mul(WIND.z)), wave = sin(along.mul(0.42).sub(uTime.mul(2.6)).add(sin(root.x.mul(0.21).sub(root.z.mul(0.33))).mul(1.4))).mul(0.5).add(0.5);
+    const push = gust.mul(uWind).add(storm.mul(wave.mul(1.3).add(0.25))).toVar(), high = max(p.y, 0), bent = push.mul(sway);
+    to.addAssign(vec3(0.8, 0, 0.55).mul(bent).mul(high)); to.y.subAssign(bent.mul(bent).mul(high).mul(0.38).mul(min(storm, 1)));
+    if (flutter) to.addAssign(sin(uTime.mul(vec3(4.1, 5.3, 3.7)).add(p.yzx.mul(vec3(5, 7, 6))).add(root.x)).mul(uWind).add(sin(uTime.mul(vec3(9.7, 11.3, 8.9)).add(p.zxy.mul(vec3(9, 8, 11))).add(root.z)).mul(storm).mul(wave.mul(0.8).add(0.3))).mul(flutter));
     return copy.mul(vec4(to, 1)).xyz;
   })();
   winds.set(key, moved); return moved;

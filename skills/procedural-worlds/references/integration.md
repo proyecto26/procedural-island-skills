@@ -121,6 +121,12 @@ for (let i = 0; i < parts; i++) {
 - For a game in which nobody goes in, pass `rooms: false` to `buildWorld`: windows are dark and doors stay shut. Then call `blockedAt(world, x, z, radius, y, false)`: whole houses are solid.
 - Eyes get used to the dark. `main.js` raises `renderer.toneMappingExposure` 1.6 times, over about a second, while the player is indoors.
 
+## The wind
+
+- `view.wind` is how hard it blows: 1 as usual, 0 when nothing moves. At 2 or 3 gusts run over the meadows, trees toss, smoke is torn away, and petals and leaves fly. Change it slowly, over a second or more.
+- Petals and leaves are made the first time that it is over 1, which takes about 0.1 s for a large world. For a game with storms set it to 1.1 before `pipeline.prepare` and then back, so that this and their shader do not hold up the game later.
+- They fly around houses, not through them. It is only a look: the wind pushes nobody, and waves stay as they are.
+
 ## The whale
 
 - `whaleAt(world.whale, seconds)` in `src/world/whale.js` is where the whale is at a moment: `x, y, z` for the middle of its body, `heading`, `pitch` and `roll`, 13 `joints` from its snout to its flukes, and `back`, the height of the middle of its back. `topOf(pose)` is the height of its highest part, flukes and flippers included, to within 25 cm near the surface. For a photo quest or a lookout ask for 0.5 or more: then something of it is surely above the waves. It gets there in nearly every breath, and in every dive and leap. Neither needs three.js or a memory of what was before, so a server and every player with the same clock see the same whale.

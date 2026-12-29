@@ -35,6 +35,10 @@ describe('shaders', () => {
     const { shaders, renderer, pipeline, scene, camera, water } = await play(recipe === 'village' ? village : generateWorld(recipe, seed), quality, hour, prefer); pipeline.render(scene, camera, water);
     expect(said).toEqual([]); expect(renderer.backend.isWebGPUBackend === true).toBe(prefer === 'webgpu'); expect(renderer.info.render.drawCalls).toBeGreaterThan(300); expect(shaders.length).toBeGreaterThan(80); expect(shaders.flatMap(blindReads)).toEqual([]);
   }, 60000);
+  for (const prefer of BACKENDS) test(`leaves fly for ${prefer} once the wind is strong, and only then`, async () => {
+    const { shaders, pipeline, scene, camera, water, view } = await play(village, 'low', 15.5, prefer), drift = view.root.getObjectByName('drift'); expect([view.wind, drift.visible, SHARED.uWind.value]).toEqual([1, false, 1]);
+    view.wind = 3; view.update(46, camera, 1); expect([drift.visible, SHARED.uWind.value]).toEqual([true, 3]); pipeline.render(scene, camera, water); expect(said).toEqual([]); expect(shaders.flatMap(blindReads)).toEqual([]);
+  }, 60000);
   test('devices without WebGPU, or with only a part of it, get WebGL 2, and so do Safari and Firefox, unless a game asks for more', async () => {
     let asked = 0; const gpu = (requestAdapter) => ({ requestAdapter: async (options = {}) => { asked++; return requestAdapter(options); } }), part = gpu(({ featureLevel }) => (featureLevel === 'compatibility' ? {} : null));
     const got = async (navigator, prefer) => { asked = 0; vi.stubGlobal('navigator', navigator); const { backend } = await createRenderer({ canvas: pretendCanvas([]), prefer }); return [backend.isWebGLBackend === true, asked]; };

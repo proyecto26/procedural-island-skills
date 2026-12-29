@@ -3,12 +3,14 @@ import { describe, expect, test } from 'vitest';
 import { stream } from '../src/core/random.js';
 import { Kit } from '../src/build/kit.js';
 import { STYLES } from '../src/build/styles.js';
-import { planBuilding } from '../src/build/plans.js';
+import { insideBuilding, planBuilding } from '../src/build/plans.js';
 import { createGroundMap, createRiverGeometry } from '../src/render/water.js';
 import { createGround } from '../src/render/ground.js';
 import { createHorizon } from '../src/render/horizon.js';
 import { createAtmosphere, createSky } from '../src/render/sky.js';
 import { createPaving } from '../src/render/paving.js';
+import { createDrift, driftOf } from '../src/render/drift.js';
+import { WIND } from '../src/render/leaves.js';
 import { createRocks } from '../src/render/plants.js';
 import { clock, heapChannels, HEAPS } from '../src/render/detail.js';
 import { byDistance, drawLevels, drawSimply } from '../src/render/simple.js';
@@ -221,4 +223,23 @@ test('what lies behind the rest is drawn after it: ground, horizon, sky', () => 
   // Their shaders are the dearest, so they colour only what stays visible.
   const air = createAtmosphere(), { mesh, map } = createGround(village), far = createHorizon(air, 1), sky = createSky(air), order = (list) => new Set(list.map((o) => o.renderOrder)); map.dispose();
   expect([order(mesh.children), order(far.group.children), order([sky.mesh])]).toEqual([new Set([1]), new Set([2]), new Set([3])]); expect(sky.mesh.material.depthWrite).toBe(false); far.dispose(); sky.dispose();
+});
+
+describe('petals and leaves in the wind', () => {
+  test('they fly over the ground and the sea, and never through a house', () => {
+    for (const world of [village, generateWorld('town', 31), generateWorld('alpine', 7), generateWorld('volcanic', 3)]) {
+      const ways = driftOf(world); expect(ways.length, world.recipe).toBeGreaterThan(1000); expect(driftOf(world)).toEqual(ways); let under = 0;
+      for (const w of ways) {
+        let low = Infinity;
+        for (let k = 0; k <= 80; k++) { const t = k / 80, x = w.x + WIND.x * 20 * t, z = w.z + WIND.z * 20 * t; low = Math.min(low, w.y + w.fall * t + w.lift * 4 * t * (1 - t) - Math.max(0, world.field.heightAt(x, z))); if (world.buildings.some((b) => insideBuilding(b, x, z, 0.6))) throw new Error(`${world.recipe}: a leaf flies through a house at ${x}, ${z}`); }
+        if (low < 0) under++;
+      }
+      // At the brink of a cliff a few dip into the ground for a moment, where nobody sees them.
+      expect(under / ways.length, world.recipe).toBeLessThan(0.02);
+    }
+  });
+  test('there are none in the usual wind, and more the stronger it blows', () => {
+    const { mesh, update } = createDrift(village), count = (wind) => { update(wind); return mesh.visible ? mesh.geometry.instanceCount : 0; }, all = driftOf(village).length * 6;
+    expect([0, 1, 2, 3, 9].map(count)).toEqual([0, 0, Math.round(all / 2), all, all]);
+  });
 });

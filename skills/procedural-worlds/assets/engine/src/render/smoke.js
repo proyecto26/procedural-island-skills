@@ -18,10 +18,10 @@ const source = attribute('source', 'vec3'), order = attribute('order', 'vec3'), 
 
 /** Smoke that rises from chimneys and fires: soft puffs that turn towards the camera, grow, drift with the wind and fade. */
 export function createSmoke(places, atmosphere) {
-  const { uTime } = SHARED, uSunColor = shared(atmosphere.sunColor), uSkyTop = shared(atmosphere.top), uStrength = shared(1), uAmbient = shared(1);
+  const { uTime, uWind } = SHARED, uSunColor = shared(atmosphere.sunColor), uSkyTop = shared(atmosphere.top), uStrength = shared(1), uAmbient = shared(1);
   const material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false }), at = varying(positionGeometry.xy), grown = fract(uTime.mul(0.055).add(order.x).add(order.y.mul(0.013))), age = varying(grown);
   material.vertexNode = Fn(() => {
-    const t = grown.toVar(), to = source.add(vec3(0.8, 0, 0.55).mul(t.mul(t).mul(3.4).add(sin(uTime.mul(0.5).add(order.y)).mul(0.16).mul(t)))).add(vec3(sin(order.y.mul(3)).mul(0.4).mul(t), t.mul(4.6), cos(order.y.mul(5)).mul(0.4).mul(t)));
+    const t = grown.toVar(), to = source.add(vec3(0.8, 0, 0.55).mul(t.mul(t).mul(3.4).mul(uWind).add(sin(uTime.mul(0.5).add(order.y)).mul(0.16).mul(t)))).add(vec3(sin(order.y.mul(3)).mul(0.4).mul(t), t.mul(4.6), cos(order.y.mul(5)).mul(0.4).mul(t)));
     const corner = rotate(positionGeometry.xy, order.y.add(uTime.mul(0.12))).mul(t.mul(0.85).add(0.10));
     return cameraProjectionMatrix.mul(cameraViewMatrix.mul(modelWorldMatrix).mul(vec4(to, 1)).add(vec4(corner, 0, 0)));
   })();

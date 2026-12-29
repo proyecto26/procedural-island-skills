@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `view.wind` sets how hard the wind blows. From 2 on gusts run over the meadows, trees toss, and petals and leaves fly. Without it all looks as before.
+
 ## 0.2.0 - 2026-12-28
 
 - Draws with WebGPU in Chrome, Edge and other browsers built on Chromium, and with WebGL 2 by itself everywhere else: on devices without WebGPU or with only a part of it, in Safari and in Firefox. The same worlds, and the same look. Add `?webgpu` or `?webgl` to the address of the demo to compare. If the graphics card gives up or refuses a shader, the demo starts again with WebGL 2.
