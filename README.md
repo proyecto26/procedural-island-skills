@@ -38,7 +38,7 @@ Then open http://localhost:8000. From another device, over plain http, the page 
 
 `?world=alpine&seed=17&hour=21.5` opens that island at that hour. `world` is `village`, `town`, `alpine` or `volcanic`, and `seed` a whole number up to 4294967295. Add `quality=high`, `medium` or `low` to choose it yourself. Without it, the page starts with what suits the device and draws plainer pictures if they come too slowly.
 
-The page draws with WebGPU in Chrome, Edge and browsers like them, and with WebGL 2 everywhere else. Add `webgpu` or `webgl` to choose. If WebGPU fails on the way, the page starts again with `webgl` on the same island. The window behind "Get the skill" tells which one is at work.
+The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `webgpu` or `webgl` to choose. If WebGPU fails on the way, the page starts again with `webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
 
 ## Change it
 
