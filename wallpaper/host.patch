@@ -1,0 +1,22 @@
+diff --git a/hosts/desktop/src/mac.rs b/hosts/desktop/src/mac.rs
+index 1b9b9d9..6f0696f 100644
+--- a/hosts/desktop/src/mac.rs
++++ b/hosts/desktop/src/mac.rs
+@@ -95,6 +95,8 @@ pub fn cursor_position() -> Option<(f64, f64)> {
+ 
+ /// `NSScreenSaverWindowLevel` (CGWindowLevelForKey(kCGScreenSaverWindowLevelKey))
+ const SCREEN_SAVER_LEVEL: isize = 1000;
++/// CGWindowLevelForKey(kCGDesktopWindowLevelKey): over the desktop picture and behind its icons
++const DESKTOP_LEVEL: isize = i32::MIN as isize + 25;
+ 
+ /// A saver: lift the window to the screen-saver level (above the menu bar, the Dock and
+ /// full-screen apps), on whatever Space is current, and give it the main screen's whole frame
+@@ -103,7 +105,7 @@ pub fn cover_screen(window: &Window) {
+     let Some(w) = ns_window(window) else { return };
+     let Some(mtm) = objc2_foundation::MainThreadMarker::new() else { return };
+     unsafe {
+-        w.setLevel(SCREEN_SAVER_LEVEL);
++        w.setLevel(if crate::overlay() { DESKTOP_LEVEL } else { SCREEN_SAVER_LEVEL });
+         w.setCollectionBehavior(
+             NSWindowCollectionBehavior::CanJoinAllSpaces
+                 | NSWindowCollectionBehavior::Stationary

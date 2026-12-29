@@ -1,0 +1,9 @@
+[package]
+name = "island-whale"
+description = "The whale of a procedural island as a live wallpaper, in the desktop host of ThreeRT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+threert-desktop = { workspace = true, features = ["os"] }
