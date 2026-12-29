@@ -6,7 +6,17 @@ There is no build step. GitHub Pages serves the files as they are here:
 
 | Files | What they do |
 |---|---|
-| `index.html`, `style.css` | The page and its looks |
+| `index.html` | The page |
+| `v` and a number, such as `v2/` | Its code. Every version has a folder of its own, and the one before stays: see [Change it](#change-it) |
+| `pictures/` | Photos to look at while an island grows, and the card for shared links |
+| `fonts/` | The typeface [Grenze](https://github.com/Omnibus-Type/Grenze) |
+| All other code at the root | For browsers that still have the page from before December 29, 2026. `page.js` there gets them the present one. Nothing else uses these files, so they can go some weeks later |
+
+In the folder with the code:
+
+| Files | What they do |
+|---|---|
+| `style.css` | The looks of the page |
 | `page.js` | What the controls do, and how one island gives way to the next |
 | `viewer.js` | Shows an island and moves the camera: from the air, on foot or beside the whale |
 | `cover.js` | The name of the island that stands in the sea behind it |
@@ -14,8 +24,7 @@ There is no build step. GitHub Pages serves the files as they are here:
 | `stick.js` | The thumb-stick for touch screens |
 | `skill.js` | The window that tells how to get the skill |
 | `engine/` | A copy of the engine from `main`. Do not change it here |
-| `three/`, `fonts/` | [three.js](https://threejs.org) 0.188.0, made smaller by `tools/update.mjs`, and the typeface [Grenze](https://github.com/Omnibus-Type/Grenze) |
-| `pictures/` | Photos to look at while an island grows, and the card for shared links |
+| `three/` | [three.js](https://threejs.org) 0.188.0, made smaller by `tools/update.mjs` |
 
 ## Run it on your computer
 
@@ -23,7 +32,7 @@ There is no build step. GitHub Pages serves the files as they are here:
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000. From another device, over plain http, the page draws with WebGL 2: browsers offer WebGPU only on https and on localhost.
+Then open http://localhost:8000. From another device, over plain http, the page draws with WebGL 2: browsers offer WebGPU only on https and on localhost. Safari 27 also runs scripts far slower over plain http, so there an island takes over half a minute.
 
 ## Addresses
 
@@ -33,12 +42,14 @@ The page draws with WebGPU in Chrome, Edge and browsers like them, and with WebG
 
 ## Change it
 
-- **After a new version of the engine:** `node tools/update.mjs` copies it from `main` with the three.js that it needs, and renews the list of files in `index.html`. It needs [pnpm](https://pnpm.io). Then take new photos.
-- **After adding or removing an `import`:** `node tools/update.mjs --list` renews only the list.
+- **After a new version of the engine:** `node tools/update.mjs` copies it from `main` with the three.js that it needs. It needs [pnpm](https://pnpm.io). Then take new photos.
+- **After a change to the page itself:** `node tools/update.mjs --page`.
 - **When islands look different:** `bash tools/photos.sh 8000` takes new photos from the page on your computer. It needs [agent-browser](https://www.npmjs.com/package/agent-browser) and `cwebp`, and runs on macOS.
 
-Browsers keep the files of GitHub Pages for ten minutes. Somebody who comes back within that time after a change may get old and new files together, until they load the page again a little later.
+The first two also renew the list of files in `index.html`, and give the folder with the code its next number if the present one is already out. That is needed: browsers keep files for ten minutes, and Safari goes on with the scripts in its memory even when somebody loads the page again. Under the same addresses they would run old and new files together.
+
+A page that is open during an update, or a tab that a phone brings back days later, still asks for files of its own version. So the update keeps the folder of the version before, and removes older ones. If those are asked for, the page loads itself again (`renew` in `index.html`).
 
 ## License
 
-[MIT](LICENSE), like the skill. three.js is MIT too ([license](three/LICENSE)), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).
+[MIT](LICENSE), like the skill. three.js is MIT too (its license is in `three/`), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).

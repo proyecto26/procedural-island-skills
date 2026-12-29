@@ -1,18 +1,21 @@
-// Copies the engine of the skill into this branch, with the three.js that it needs, and lists the files of the page in index.html so that browsers fetch them all at once.
+// Prepares a new version of the page: copies the engine of the skill, with the three.js that it needs, gives the code a folder of its own, and lists its files in index.html so that browsers fetch them all at once.
 //   node tools/update.mjs              the engine of origin/main
 //   node tools/update.mjs v0.2.0       that of a tag, branch or commit
-//   node tools/update.mjs --list       only the list, after a change to the page
+//   node tools/update.mjs --page       no other engine, after a change to the page itself
 // The first two need pnpm (npm i -g pnpm).
 import { execSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const page = readFileSync('index.html', 'utf8'), { imports } = JSON.parse(page.match(/<script type="importmap">(.*?)<\/script>/s)[1]), files = new Set();
-const from = process.argv[2] ?? 'origin/main', fetched = from !== '--list', remove = (path) => rmSync(path, { recursive: true, force: true });
-/** The folders that an update replaces, where the new ones are put together, and three.js as npm has it. */
+const from = process.argv[2] ?? 'origin/main', fetched = from !== '--page', remove = (path) => rmSync(path, { recursive: true, force: true });
+/** The folder with the code, such as v2. Once that is out, a new version needs another name: browsers keep files for a while, and must not run old and new ones together. The one before stays, for pages that are still open and tabs that a phone brings back. */
+const CODE = /src="(v\d+)\/page\.js"/.exec(page)[1], out = execSync('git ls-tree --name-only origin/gh-pages', { encoding: 'utf8' }).split('\n').includes(CODE), NEXT = out ? `v${Number(CODE.slice(1)) + 1}` : CODE;
+if (out && existsSync(NEXT)) throw new Error(`${NEXT} is there already, from an update that was broken off. Look into it, remove it and start again.`);
+/** The folders in it that an update replaces, where the new ones are put together, and three.js as npm has it. */
 const PARTS = ['engine', 'three'], NEW = 'update.new', NPM = `${NEW}/node_modules/three`;
 if (fetched) {
   if (!/^[\w./-]+$/.test(from)) throw new Error(`Not a tag, branch or commit: ${from}`);
@@ -32,8 +35,8 @@ if (fetched) {
   }
 }
 
-/** Where a file of the page is until the update is complete. */
-const now = (file) => (fetched && PARTS.includes(file.split('/')[0]) ? `${NEW}/${file}` : file);
+/** Where a file of the code is until the update is complete. */
+const now = (file) => `${fetched && PARTS.includes(file.split('/')[0]) ? NEW : CODE}/${file}`;
 function visit(file) {
   if (files.has(file)) return; files.add(file);
   // three.js has hundreds of addons. Only those that are used come along.
@@ -41,13 +44,18 @@ function visit(file) {
   for (const [, name] of readFileSync(now(file), 'utf8').matchAll(/(?:^|[;\n}])\s*(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g)) {
     const known = Object.keys(imports).find((key) => (key.endsWith('/') ? name.startsWith(key) : name === key));
     if (!known && !name.startsWith('.')) throw new Error(`${file} imports ${name}, which the import map of index.html does not know`);
-    visit(posix.normalize(known ? imports[known] + name.slice(known.length) : posix.join(posix.dirname(file), name)));
+    visit(known ? posix.relative(CODE, imports[known] + name.slice(known.length)) : posix.join(posix.dirname(file), name));
   }
 }
 visit('worker.js'); files.clear(); visit('page.js');
-const list = [...files].map((file) => `  <link rel="modulepreload" href="${file}">\n`).join('');
-writeFileSync('index.new.html', page.replace(/(<!-- files:.*?-->\n).*?( *<!-- \/files -->)/s, (_, before, after) => before + list + after));
+const list = [...files].map((file) => `  <link rel="modulepreload" href="${CODE}/${file}">\n`).join('');
+writeFileSync('index.new.html', page.replace(/(<!-- files:.*?-->\n).*?( *<!-- \/files -->)/s, (_, before, after) => before + list + after).replaceAll(`${CODE}/`, `${NEXT}/`));
 // Up to here nothing has changed. An update.old that is there already comes from an update that was broken off: this stops then, so that nothing gets lost.
-if (fetched) { mkdirSync('update.old'); for (const part of PARTS) { renameSync(part, `update.old/${part}`); renameSync(`${NEW}/${part}`, part); } }
+if (out) {
+  // What was changed goes into the new folder. The one that is out must stay as it is there.
+  cpSync(CODE, NEXT, { recursive: true }); remove(CODE); execSync(`set -o pipefail; git archive origin/gh-pages ${CODE} | tar -x`, { shell: '/bin/bash' });
+  for (const name of readdirSync('.')) if (/^v\d+$/.test(name) && Number(name.slice(1)) < Number(CODE.slice(1))) remove(name);
+}
+if (fetched) { mkdirSync('update.old'); for (const part of PARTS) { renameSync(`${NEXT}/${part}`, `update.old/${part}`); renameSync(`${NEW}/${part}`, `${NEXT}/${part}`); } }
 renameSync('index.new.html', 'index.html'); if (fetched) { remove('update.old'); remove(NEW); }
-console.log(`${files.size} files listed`);
+console.log(`${NEXT}: ${files.size} files listed`);
