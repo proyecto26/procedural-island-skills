@@ -1,5 +1,6 @@
 // The first picture of an island is made like the cover of a magazine: its name stands in the sea behind it, and peaks and towers pass in front of the letters.
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { Discard, Fn, mix, smoothstep, texture, uniform, uv, vec4 } from 'three/tsl';
 
 const SIZE = 360, LINE = 0.86, CAPITAL = 0.63; // pixels of the lettering, and by its size the next line below and the height of a capital
 /**
@@ -13,24 +14,24 @@ const { clamp, degToRad, lerp } = THREE.MathUtils;
 
 /** `family` is a font that has been loaded. Put `group` in the scene and call `update` before every picture. */
 export function createCover({ camera, controls, atmosphere }, family) {
-  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), texture = new THREE.CanvasTexture(canvas); texture.anisotropy = 8;
-  const uniforms = { tText: { value: texture }, uColor: { value: new THREE.Color() }, uAir: { value: atmosphere.horizon }, uSky: { value: atmosphere.top }, uShown: { value: 1 } }, day = new THREE.Color('#fffdf6'), night = new THREE.Color('#6f86b8');
-  const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', head = 'uniform sampler2D tText; uniform vec3 uColor, uAir, uSky; uniform float uShown; varying vec2 vUv;';
+  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), map = new THREE.CanvasTexture(canvas); map.anisotropy = 8;
+  const day = new THREE.Color('#fffdf6'), night = new THREE.Color('#6f86b8'), word = texture(map), colour = uniform(new THREE.Color()), air = uniform(atmosphere.horizon), sky = uniform(atmosphere.top), seen = uniform(1);
+  const paint = (fragmentNode, options) => Object.assign(new THREE.NodeMaterial(), { fragmentNode, transparent: true, fog: false, ...options });
   // Haze is added to the finished picture, by distance. An edge that let the bare mountains through would get a dark line, so edges fade into the colour of the air instead.
-  const letters = new THREE.ShaderMaterial({ uniforms, transparent: true, vertexShader, fragmentShader: `${head} void main() { float a = texture2D(tText, vUv).r; if (a < 0.3) discard; gl_FragColor = vec4(mix(uAir, uColor, smoothstep(0.3, 0.9, a) * mix(0.72, 1.0, smoothstep(0.1, 0.6, vUv.y))), uShown); }` });
+  const letters = paint(Fn(() => { const a = word.r.toVar(); Discard(a.lessThan(0.3)); return vec4(mix(air, colour, smoothstep(0.3, 0.9, a).mul(mix(0.72, 1, smoothstep(0.1, 0.6, uv().y)))), seen); })());
   // Bluer air around them, or white letters would be lost in a white cloud.
-  const around = new THREE.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, vertexShader, fragmentShader: `${head} void main() { gl_FragColor = vec4(mix(uAir, uSky, 0.75), texture2D(tText, vUv).g * 0.42 * uShown); }` });
+  const around = paint(vec4(mix(air, sky, 0.75), word.g.mul(0.42).mul(seen)), { depthWrite: false });
   const shape = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), group = new THREE.Group(), back = new THREE.Mesh(shape, around); back.position.z = -1; back.renderOrder = 4; group.add(back, new THREE.Mesh(shape, letters)); group.children[1].renderOrder = 5;
-  let world = null, lines = [], box = { w: 1, h: 1, low: 0 }, word = 0, metres = 1, beside = 0;
+  let world = null, lines = [], box = { w: 1, h: 1, low: 0 }, first = 0, metres = 1, beside = 0;
 
   /** One line, or two in a tall window. */
   function write(name, number, tall) {
-    lines = tall ? [name, `${number}`] : [`${name} ${number}`]; const font = `700 ${SIZE}px ${family}`, edge = SIZE * 0.22; pen.font = font; word = pen.measureText(`${name} `).width / SIZE;
+    const next = tall ? [name, `${number}`] : [`${name} ${number}`]; if (`${next}` === `${lines}`) return; lines = next; const font = `700 ${SIZE}px ${family}`, edge = SIZE * 0.22; pen.font = font; first = pen.measureText(`${name} `).width / SIZE;
     const long = Math.max(...lines.map((l) => pen.measureText(l).width)); canvas.width = Math.ceil(long + edge * 2); canvas.height = Math.ceil(SIZE * (0.76 + LINE * (lines.length - 1)) + edge * 2);
     pen.fillStyle = '#000'; pen.fillRect(0, 0, canvas.width, canvas.height); Object.assign(pen, { font, textAlign: 'center', globalCompositeOperation: 'lighter' });
     // Red holds the letters and green the air around them.
     for (const [color, blur] of [['#0f0', edge * 0.9], ['#0f0', edge * 0.5], ['#f00', 0]]) { Object.assign(pen, { fillStyle: color, shadowColor: color, shadowBlur: blur }); lines.forEach((l, i) => pen.fillText(l, canvas.width / 2, edge + SIZE * (0.6 + LINE * i))); }
-    pen.globalCompositeOperation = 'source-over'; pen.shadowBlur = 0; texture.dispose(); texture.needsUpdate = true;
+    pen.globalCompositeOperation = 'source-over'; pen.shadowBlur = 0; map.dispose(); map.needsUpdate = true;
     box = { w: canvas.width / SIZE, h: canvas.height / SIZE, long: long / SIZE, low: (canvas.height - edge) / SIZE - 0.6 - LINE * (lines.length - 1) };
   }
 
@@ -50,7 +51,7 @@ export function createCover({ camera, controls, atmosphere }, family) {
       for (const side of camera.aspect < 1.25 || room < 0.02 ? [0] : [0, -1, 1]) {
         const aside = side * tall * room; let hidden = 0, worst = 0, row = 0;
         // Letters that are half covered can be read. Two in a row that are gone cannot, nor can the number without its digits.
-        for (let i = 0; i < columns; i++) { const s = ((i + 0.5) / columns - 0.5) * width + aside, x = at.x - dz * s, z = at.z + dx * s, digit = two || i / columns > word / box.long; let gone = 0; for (const k of [0.25, 0.55, 0.85]) gone += blocked(x, size * (RAISED + CAPITAL * k), z) / 3; hidden += gone * (digit ? 2.4 : 1) / columns; row = gone > 0.45 ? row + (digit ? 2 : 1) : 0; worst = Math.max(worst, row); }
+        for (let i = 0; i < columns; i++) { const s = ((i + 0.5) / columns - 0.5) * width + aside, x = at.x - dz * s, z = at.z + dx * s, digit = two || i / columns > first / box.long; let gone = 0; for (const k of [0.25, 0.55, 0.85]) gone += blocked(x, size * (RAISED + CAPITAL * k), z) / 3; hidden += gone * (digit ? 2.4 : 1) / columns; row = gone > 0.45 ? row + (digit ? 2 : 1) : 0; worst = Math.max(worst, row); }
         const score = hidden * 3 + Math.max(0, worst - 2) * 0.3 + before * 1.5 + Math.abs(Math.abs(turn) - 1) * 0.55 + Math.abs(side) * 0.12; if (!best || score < best.score) best = { score, eye, size, hidden, worst, turn, aside };
       }
     }
@@ -62,7 +63,7 @@ export function createCover({ camera, controls, atmosphere }, family) {
     group.visible = shown > 0.01 && world !== null; if (!group.visible) return;
     const { target } = controls, x = target.x - camera.position.x, z = target.z - camera.position.z, l = Math.hypot(x, z) || 1, at = behind(target.x, target.z, x / l, z / l);
     group.position.set(at.x - (z / l) * beside, metres * (RAISED - box.low), at.z + (x / l) * beside); group.rotation.y = Math.atan2(-x, -z); group.scale.set(box.w * metres, box.h * metres, 1);
-    uniforms.uShown.value = clamp(shown, 0, 1); uniforms.uColor.value.copy(day).lerp(night, atmosphere.night);
+    seen.value = clamp(shown, 0, 1); colour.value.copy(day).lerp(night, atmosphere.night);
   }
   return { group, write, compose, update };
 }

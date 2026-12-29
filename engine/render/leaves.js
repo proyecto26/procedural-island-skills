@@ -1,6 +1,8 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { diffuseColor, Discard, float, Fn, fwidth, max, mix, normalViewGeometry, positionGeometry, referenceAttribute, sin, vec3, vec4 } from 'three/tsl';
 import { stream } from '../core/random.js';
-import { underClouds } from './detail.js';
+import { SHARED } from './detail.js';
+import { WorldLight, WorldMaterial } from './material.js';
 
 // Leaves are cards that carry a picture of a twig. The pictures are painted here, once, on a canvas.
 
@@ -114,43 +116,32 @@ function picture(kind) {
 }
 export function disposePictures() { for (const t of pictures.values()) t.dispose(); pictures.clear(); }
 
-/** Moves what grows in the wind: the whole plant sways from its foot, and its leaves flutter. */
-export function windy(shader, uTime, sway, flutter = 0) {
-  shader.uniforms.uTime = uTime;
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-    #ifdef USE_INSTANCING
-    { vec3 root = instanceMatrix[3].xyz; float gust = sin(uTime * 1.3 + root.x * 0.12 + root.z * 0.17) * 0.6 + sin(uTime * 3.1 + root.x * 0.5 + position.y * 1.7 + position.x * 2.0) * 0.4;
-      transformed.xz += vec2(0.8, 0.55) * gust * ${sway.toFixed(3)} * max(position.y, 0.0);
-      transformed += sin(uTime * vec3(4.1, 5.3, 3.7) + position.yzx * vec3(5.0, 7.0, 6.0) + root.x) * ${flutter.toFixed(3)}; }
-    #endif`);
+const winds = new Map();
+/** A `positionNode` for copies of what grows, moved by the wind: the whole plant sways from its foot, and its leaves flutter. Shadows follow it. */
+export function windy(sway, flutter = 0) {
+  const key = `${sway}:${flutter}`; if (winds.has(key)) return winds.get(key);
+  const moved = Fn(() => {
+    const copy = referenceAttribute('instanceMatrix', 'mat4'), root = copy[3].xyz, { uTime } = SHARED, p = positionGeometry, to = p.toVar();
+    const gust = sin(uTime.mul(1.3).add(root.x.mul(0.12)).add(root.z.mul(0.17))).mul(0.6).add(sin(uTime.mul(3.1).add(root.x.mul(0.5)).add(p.y.mul(1.7)).add(p.x.mul(2))).mul(0.4));
+    to.addAssign(vec3(0.8, 0, 0.55).mul(gust).mul(sway).mul(max(p.y, 0)));
+    if (flutter) to.addAssign(sin(uTime.mul(vec3(4.1, 5.3, 3.7)).add(p.yzx.mul(vec3(5, 7, 6))).add(root.x)).mul(flutter));
+    return copy.mul(vec4(to, 1)).xyz;
+  })();
+  winds.set(key, moved); return moved;
 }
 
-/** Lets the sun shine through leaves and blades, which glow yellow when it stands behind them. */
-export const THROUGH = /* glsl */ `#include <lights_fragment_end>
-  #if NUM_DIR_LIGHTS > 0
-  { float behind = max(dot(normal, -directLight.direction), 0.0), toward = pow(max(dot(normalize(vViewPosition), -directLight.direction), 0.0), 3.0);
-    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * RECIPROCAL_PI * vec3(1.10, 1.0, 0.42) * (behind * 0.45 + toward * 1.5); }
-  #endif`;
+/** One pixel of soft edge around the leaves of a picture, on both sides of the line where they are cut out. */
+const EDGE = float(CUT).sub(fwidth(diffuseColor.a).mul(0.5));
 
-/** The material of cards that carry a picture, and the one that throws their shadow. */
-export function leafMaterial(kind, uTime, { sway = 0.012, flutter = 0.012 } = {}) {
-  const look = { map: picture(kind), alphaTest: CUT, side: THREE.DoubleSide };
-  const material = new THREE.MeshStandardMaterial({ ...look, vertexColors: true, roughness: 0.78, envMapIntensity: 0.85, alphaToCoverage: true });
-  material.customProgramCacheKey = () => `leaves:${sway}:${flutter}`;
-  material.onBeforeCompile = (shader) => {
-    windy(shader, uTime, sway, flutter);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThin;')
-      // One pixel of soft edge, which becomes coverage in the pipeline's picture. Drawn straight to a canvas the edge
-      // must be hard, or the page behind the canvas shines through it.
-      .replace('#include <alphatest_fragment>', `diffuseColor.a = clamp((diffuseColor.a - ${CUT}) / max(fwidth(diffuseColor.a), 1e-3) + 0.5, 0.0, 1.0); if (diffuseColor.a < mix(0.5, 0.05, uThin)) discard; diffuseColor.a = mix(1.0, diffuseColor.a, uThin);`)
-      // Both faces share the crown's normal; three would flip it on the back.
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
-      .replace('#include <lights_fragment_end>', THROUGH);
-    underClouds(shader);
-  };
-  const depth = new THREE.MeshDepthMaterial({ ...look, depthPacking: THREE.RGBADepthPacking });
-  depth.onBeforeCompile = (shader) => windy(shader, uTime, sway, flutter);
-  return { material, depth };
+/** The material of copies that carry a picture of leaves, and throw its shadow. */
+export function leafMaterial(kind, { sway = 0.012, flutter = 0.012 } = {}) {
+  const material = new WorldMaterial({
+    key: 'leaves', map: picture(kind), alphaTest: CUT, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.78, envMapIntensity: 0.85, light: () => new WorldLight(true),
+    // The edge becomes coverage in the pipeline's picture. Drawn straight to a canvas it must be hard, or the page behind the canvas shines through it.
+    look() { const a = diffuseColor.a, { uThin } = SHARED; Discard(a.lessThan(mix(0.5, 0.05, uThin))); a.assign(mix(1, a, uThin)); },
+  });
+  // Both faces share the crown's normal; three would flip it on the back.
+  return Object.assign(material, { alphaTestNode: EDGE, positionNode: windy(sway, flutter), normalNode: normalViewGeometry });
 }
 
 /**

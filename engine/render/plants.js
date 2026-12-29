@@ -1,9 +1,12 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { attribute, Fn, fract, mix, normalViewGeometry, output, positionGeometry, referenceAttribute, select, smoothstep, varying, vec3, vec4 } from 'three/tsl';
 import { createNoise, stream } from '../core/random.js';
 import { insideBuilding } from '../build/plans.js';
-import { DETAIL_GLSL, details, SHARED, underClouds } from './detail.js';
-import { TURF_GLSL } from './ground.js';
-import { leafMaterial, THROUGH, windy } from './leaves.js';
+import { shared, SHARED } from './detail.js';
+import { turf } from './ground.js';
+import { leafMaterial, windy } from './leaves.js';
+import { WorldLight, WorldMaterial } from './material.js';
+import { islandHash, islandNoise } from './noise.js';
 import { byDistance, withSimple } from './simple.js';
 import { surface } from './surfaces.js';
 import { instanced } from './trees.js';
@@ -53,7 +56,7 @@ function pebbles(world) {
 }
 
 /** Ferns in the shade of trees, and what cherries and maples have dropped. Only to be seen. */
-function createUndergrowth(world, uTime) {
+function createUndergrowth(world) {
   const { field, trees, buildings } = world, r = stream(world.seed, 'undergrowth'), group = new THREE.Group(), ferns = [], fallen = [];
   const free = (x, z, gap) => field.pathAt(x, z) < 0.05 && field.riverAt(x, z) <= 0 && field.slopeAt(x, z) < 0.7 && !buildings.some((b) => insideBuilding(b, x, z, gap));
   const around = (t, near, far) => { const a = r.range(0, TAU), d = near + (far - near) * Math.sqrt(r.next()), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d; return { x, y: field.heightAt(x, z), z, angle: r.range(0, TAU) }; };
@@ -68,12 +71,12 @@ function createUndergrowth(world, uTime) {
       const a = (f / 10) * TAU + q.around(0.25), long = q.range(0.55, 0.85), rise = q.range(0.5, 0.95), wide = long * 0.19, n = position.length / 3;
       for (let k = 0; k <= 5; k++) for (const s of [-1, 1]) { const t = k / 5, out = long * t * (0.45 + 0.55 * t), y = rise * long * Math.sin(t * 2.3) * 0.85; position.push(Math.cos(a) * out - Math.sin(a) * wide * s, y, Math.sin(a) * out + Math.cos(a) * wide * s); normal.push(Math.cos(a) * 0.3, 0.9, Math.sin(a) * 0.3); uv.push((s + 1) / 2, t); const tone = 0.42 + 0.68 * t; color.push(tone, tone, tone * 0.9); if (k) { const c = n + k * 2; index.push(c - 2, c - 1, c, c - 1, c + 1, c); } }
     }
-    const g = new THREE.BufferGeometry(), look = leafMaterial('fern', uTime, { sway: 0.05, flutter: 0.006 }); for (const [name, data, k] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]]) g.setAttribute(name, new THREE.Float32BufferAttribute(data, k)); g.setIndex(index);
-    const mesh = instanced(g, look.material, ferns, (s, c) => c.set(['#5f8a35', '#6f9440', '#527c33'][Math.floor(s.angle * 7) % 3])); mesh.customDepthMaterial = look.depth; mesh.name = 'ferns'; group.add(mesh);
+    const g = new THREE.BufferGeometry(), look = leafMaterial('fern', { sway: 0.05, flutter: 0.006 }); for (const [name, data, k] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]]) g.setAttribute(name, new THREE.Float32BufferAttribute(data, k)); g.setIndex(index);
+    const mesh = instanced(g, look, ferns, (s, c) => c.set(['#5f8a35', '#6f9440', '#527c33'][Math.floor(s.angle * 7) % 3])); mesh.name = 'ferns'; group.add(mesh);
   }
   if (fallen.length) {
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.028, 0, 0, 0, 0.008, -0.04, 0.028, 0, 0, 0, 0.012, 0.045], 3)).setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)).setIndex([0, 2, 1, 0, 3, 2]);
-    const mesh = instanced(g, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), fallen, (s, c) => c.set(s.maple ? ['#c25a28', '#d88a35', '#a03a24'][Math.floor(s.angle * 7) % 3] : ['#f3c4cb', '#f7dadd', '#e9a9b6'][Math.floor(s.angle * 7) % 3])); mesh.castShadow = false; mesh.name = 'fallen'; group.add(mesh);
+    const mesh = instanced(g, new WorldMaterial({ side: THREE.DoubleSide, roughness: 0.8 }), fallen, (s, c) => c.set(s.maple ? ['#c25a28', '#d88a35', '#a03a24'][Math.floor(s.angle * 7) % 3] : ['#f3c4cb', '#f7dadd', '#e9a9b6'][Math.floor(s.angle * 7) % 3])); mesh.castShadow = false; mesh.name = 'fallen'; group.add(mesh);
   }
   return group;
 }
@@ -93,7 +96,7 @@ function createLilies({ field, river, seed }) {
   const make = (polygons) => { const position = [], color = [], index = []; for (const { points: list, colors } of polygons) { const n = position.length / 3; list.forEach((q, i) => { position.push(...q); color.push(...colors[Math.min(i, colors.length - 1)]); }); for (let i = 1; i < list.length - 1; i++) index.push(n, n + i, n + i + 1); } const g = shape({ position, color }, index); g.computeVertexNormals(); return g; };
   const leaf = { points: [[0, 0, 0], ...Array.from({ length: 14 }, (_, i) => { const a = -(0.22 + (i / 13) * (TAU - 0.44)); return [Math.cos(a), 0.05, Math.sin(a)]; })], colors: [[0.24, 0.33, 0.09], [0.11, 0.20, 0.055]] };
   const petals = [[9, 0.95, 0.30], [7, 0.75, 0.65], [5, 0.42, 0.80]].flatMap(([count, long, up], ring) => Array.from({ length: count }, (_, i) => { const a = -((i + ring * 0.5) / count) * TAU, at = (turn, out, y) => [Math.cos(a + turn) * long * out, y * up, Math.sin(a + turn) * long * out]; return { points: [[0, 0.02, 0], at(0.34, 0.6, 0.5), at(0, 1, 1), at(-0.34, 0.6, 0.5)], colors: ring < 2 ? [[0.80, 0.62, 0.60], [0.78, 0.42, 0.50], [0.72, 0.28, 0.40], [0.78, 0.42, 0.50]] : [[0.85, 0.6, 0.1]] }; }));
-  const look = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.45 }); look.onBeforeCompile = underClouds;
+  const look = new WorldMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.45 });
   for (const [spots, polygons, name] of [[pads, [leaf], 'lily pads'], [flowers, petals, 'lilies']]) if (spots.length) { const mesh = instanced(make(polygons), look, spots, (s, c) => c.setScalar(0.75 + (s.angle % 0.5))); mesh.name = name; group.add(mesh); }
   return group;
 }
@@ -136,27 +139,31 @@ function bloom(spike, far) {
   return shape({ position, paint }, index);
 }
 
-/** Ground cover in square chunks. The farther a chunk, the simpler and fewer its plants. */
-export function createCover(world, uTime) {
-  const group = new THREE.Group(), chunks = [], eye = new THREE.Vector3(), { noise } = createNoise(stream(world.seed, 'patches').next() * 4294967296);
-  const material = (kind) => {
-    const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.8 });
-    m.customProgramCacheKey = () => `cover:${kind}`;
-    m.onBeforeCompile = (shader) => {
-      windy(shader, uTime, kind === 'reed' ? 0.1 : 0.22);
-      Object.assign(shader.uniforms, details(), SHARED); shader.uniforms.u_grass = { value: new THREE.Color(world.ground.grass) }; shader.uniforms.u_meadow = { value: new THREE.Color(world.ground.meadow) };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vTurf; uniform vec3 u_grass, u_meadow; ${kind === 'grass' ? '' : 'attribute vec3 paint;'}\n${DETAIL_GLSL}\n${TURF_GLSL}`)
-        .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
-          vec2 root = instanceMatrix[3].xz; float luck = islandHash(root); vTurf = turf(root, u_grass, u_meadow) * (0.36 + ${kind === 'reed' ? '1.7' : '4.1'} * position.y) * (0.80 + luck * 0.45); vTurf = mix(vTurf, vTurf * vec3(1.35, 1.12, 0.62), smoothstep(0.75, 1.0, fract(luck * 7.1)) * 0.6);
-          ${kind === 'grass' ? '' : /* glsl */ `if (paint.r >= 0.0) vTurf = paint;`}
-          ${kind === 'daisy' ? /* glsl */ `else { float pick = islandNoise(root * 0.13 + 40.0); vTurf = pick < 0.36 ? vec3(0.80, 0.78, 0.72) : pick < 0.52 ? vec3(0.80, 0.55, 0.06) : pick < 0.68 ? vec3(0.62, 0.055, 0.03) : vec3(0.62, 0.30, 0.42); vTurf *= 0.8 + luck * 0.4; }` : ''}
-          ${kind === 'spike' ? /* glsl */ `else { vTurf = mix(vec3(0.24, 0.13, 0.46), vec3(0.50, 0.24, 0.50), smoothstep(0.35, 0.65, islandNoise(root * 0.11 + 9.0))) * (0.75 + luck * 0.5); }` : ''}`);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTurf; uniform float uThin;').replace('#include <color_fragment>', 'diffuseColor.rgb = vTurf;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 1.0 - 0.5 * uThin;')
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);').replace('#include <lights_fragment_end>', THROUGH);
-      underClouds(shader);
+/** Blades leave a mark in the alpha channel of the pipeline's picture: lamps light both sides of them. */
+const MARKED = vec4(output.rgb, SHARED.uThin.mul(-0.5).add(1));
+
+/** Blades take the colour of the turf that they grow from, paler towards their tips, and flowers that of their patch. */
+function coverMaterial(kind, { grass, meadow }) {
+  const lawn = [grass, meadow].map((c) => shared(new THREE.Color(c))), tone = Fn(() => {
+    const root = referenceAttribute('instanceMatrix', 'mat4')[3].xz, luck = islandHash(root).toVar(), blade = () => {
+      const c = turf(root, ...lawn).mul(positionGeometry.y.mul(kind === 'reed' ? 1.7 : 4.1).add(0.36)).mul(luck.mul(0.45).add(0.80)).toVar();
+      return mix(c, c.mul(vec3(1.35, 1.12, 0.62)), smoothstep(0.75, 1, fract(luck.mul(7.1))).mul(0.6));
     };
-    return m;
-  };
+    if (kind === 'grass') return blade();
+    const own = { reed: blade, daisy() {
+      const pick = islandNoise(root.mul(0.13).add(40)).toVar();
+      return select(pick.lessThan(0.36), vec3(0.80, 0.78, 0.72), select(pick.lessThan(0.52), vec3(0.80, 0.55, 0.06), select(pick.lessThan(0.68), vec3(0.62, 0.055, 0.03), vec3(0.62, 0.30, 0.42)))).mul(luck.mul(0.4).add(0.8));
+    }, spike: () => mix(vec3(0.24, 0.13, 0.46), vec3(0.50, 0.24, 0.50), smoothstep(0.35, 0.65, islandNoise(root.mul(0.11).add(9)))).mul(luck.mul(0.5).add(0.75)) };
+    const paint = attribute('paint', 'vec3'); return select(paint.x.greaterThanEqual(0), paint, own[kind]().toVar());
+  });
+  const material = new WorldMaterial({ key: `cover:${kind}`, side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.8, light: () => new WorldLight(true) });
+  // Both faces of a blade share one normal.
+  return Object.assign(material, { colorNode: varying(tone()), positionNode: windy(kind === 'reed' ? 0.1 : 0.22), normalNode: normalViewGeometry, outputNode: MARKED });
+}
+
+/** Ground cover in square chunks. The farther a chunk, the simpler and fewer its plants. */
+export function createCover(world) {
+  const group = new THREE.Group(), chunks = [], eye = new THREE.Vector3(), { noise } = createNoise(stream(world.seed, 'patches').next() * 4294967296);
   // Each kind of plant with its shapes from near to far, and the distance where the last of them is gone.
   const kinds = {
     grass: { shapes: [[0, tuft(13, 2, 1)], [13, tuft(7, 1, 1.9)], [34, tuft(3, 1, 4.2, { tall: [0.15, 0.27] })]], reach: 88 },
@@ -169,13 +176,13 @@ export function createCover(world, uTime) {
     (cells.get(key) ?? cells.set(key, []).get(key)).push({ x, y, z, angle, scale });
   }
   for (const s of kinds.pebble.spots) { const key = `pebble,${Math.floor(s.x / CHUNK)},${Math.floor(s.z / CHUNK)}`; (cells.get(key) ?? cells.set(key, []).get(key)).push(s); }
-  const looks = Object.fromEntries(Object.entries(kinds).map(([kind, k]) => [kind, k.look ?? material(kind)]));
+  const looks = Object.fromEntries(Object.entries(kinds).map(([kind, k]) => [kind, k.look ?? coverMaterial(kind, world.ground)]));
   for (const [key, spots] of cells) {
     const kind = key.split(',')[0], { shapes, reach, color } = kinds[kind], r = stream(9, key); for (let i = spots.length - 1; i > 0; i--) { const j = r.int(0, i); [spots[i], spots[j]] = [spots[j], spots[i]]; }
     const mesh = instanced(shapes[0][1], looks[kind], spots, color, color ? 0.12 : 0.02);
     mesh.castShadow = kind === 'reed'; mesh.name = kind; mesh.computeBoundingSphere(); chunks.push({ mesh, total: spots.length, shapes, reach }); group.add(mesh);
   }
-  group.add(createUndergrowth(world, uTime), createLilies(world));
+  group.add(createUndergrowth(world), createLilies(world));
   return {
     group,
     // Shapes that no chunk shows at the moment still have to be freed.

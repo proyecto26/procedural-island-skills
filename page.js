@@ -1,25 +1,23 @@
 // The page: what its controls do, how one island gives way to the next, and what visitors read meanwhile.
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import { createCover } from './cover.js';
 import { parseSeed } from './engine/core/random.js';
-import { generateWorld, reviveWorld, VERSION } from './engine/world/generate.js';
+import { began, first, generate, wanted } from './islands.js';
 import { createStick } from './stick.js';
 import { createViewer } from './viewer.js';
 
 /* global SHOWN, shapeOf -- index.html has them, for what it does before this file arrives */
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
-/** How generateWorld tells that a number gives no island. Anything else that it throws is a fault. */
-const NONE = /no valid world/;
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
 let touch = matchMedia('(pointer: coarse)').matches; body.classList.toggle('touch', touch);
 
-/** What the address asks for. What it leaves out or gets wrong is as usual. */
+/** What the address asks for. What it leaves out or gets wrong is as usual. `webgpu` and `webgl` say what to draw with. */
 function address() {
-  const q = new URLSearchParams(location.search), world = q.get('world') ?? '', recipe = Object.hasOwn(SHOWN, world) ? world : 'village', hour = Number(q.get('hour') ?? NaN);
-  return { recipe, seed: parseSeed(q.get('seed'), SHOWN[recipe]), hour: hour >= 0 && hour <= 24 ? Math.round(hour * 10) / 10 : HOUR, quality: STEPS.find((name) => name === q.get('quality')), photo: q.get('photo') };
+  const q = new URLSearchParams(location.search), hour = Number(q.get('hour') ?? NaN);
+  return { ...wanted(), hour: hour >= 0 && hour <= 24 ? Math.round(hour * 10) / 10 : HOUR, quality: STEPS.find((name) => name === q.get('quality')), prefer: ['webgl', 'webgpu'].find((name) => q.has(name)), photo: q.get('photo') };
 }
 function writeAddress(how, { recipe, seed } = island) {
   const q = new URLSearchParams(location.search); q.set('world', recipe); q.set('seed', seed); if (viewer.atmosphere.hour === HOUR) q.delete('hour'); else q.set('hour', viewer.atmosphere.hour.toFixed(1));
@@ -32,6 +30,8 @@ let viewer, cover, island = { recipe: asked.recipe, seed: asked.seed, seconds: 0
 let untouched = asked.photo === null, swayed = 0, name = 1, shape = 'wide', laid = {}, hourWanted = null;
 /** After a failure the fog stays, and every control that asks for an island tries again. A graphics card that gave up only comes back with a new page. */
 let turns = 0, failed = false, lost = false;
+/** Whether the page was out of sight since the last island was asked for. Nothing is drawn then, so the time that it took would say nothing. */
+let away = document.hidden;
 /** The typeface of the names. A slow one is not waited for. */
 const letters = Promise.race([document.fonts.load('700 40px Grenze').catch(() => {}), wait(3000)]);
 
@@ -45,30 +45,7 @@ function tell() {
   if (growing()) say(photo.classList.contains('ready') ? 'This is a photo. The living island is growing…' : `${named(island.recipe)} ${island.seed} is growing…`);
   else if (viewer.mode === 'walk') say(`${touch ? 'Push the stick to walk and drag to look around.' : 'Walk and turn with the arrow keys, or walk with W A S D and drag to look around. Shift runs.'} Doors open as you come near.`);
   else if (viewer.mode === 'whale') say('In a moment it will breathe or leap. Drag to see it from another side.');
-  else say(`${contents(viewer.world)}, all grown from the number ${island.seed} in ${island.seconds.toFixed(1)} seconds.${untouched ? ` Drag to turn it, ${touch ? 'pinch' : 'scroll'} to come closer.` : ''}`);
-}
-
-let worker = null, asking = null, alone = false;
-/** Has a worker make an island. Gives null if none grows from the number. Fails if the worker does not start, breaks or comes from another version of the page. */
-function ask(recipe, seed) {
-  return new Promise((resolve, reject) => {
-    let late; if (!worker) { worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' }); late = setTimeout(reject, 10000, new Error('The worker does not start')); }
-    worker.onerror = worker.onmessageerror = () => { clearTimeout(late); reject(new Error('The worker broke')); };
-    worker.onmessage = ({ data: { started, world } }) => {
-      clearTimeout(late); if (started) return;
-      if (world && world.version !== VERSION) reject(new Error('The worker has another version of the engine')); else try { resolve(world ? reviveWorld(world) : null); } catch (error) { reject(error); }
-    };
-    worker.postMessage({ recipe, seed });
-  });
-}
-/** Asking for an island gives up on the one that is still being made. Once a worker has failed, the page makes its islands itself. */
-async function generate(recipe, seed) {
-  const mine = {}, dismiss = () => { worker?.terminate(); worker = null; }; if (asking) dismiss(); asking = mine;
-  try {
-    if (!alone) try { return await ask(recipe, seed); } catch (error) { if (asking !== mine) return null; console.warn(error); dismiss(); alone = true; }
-    // Not before there is fog, for the page stands still meanwhile.
-    await wait(500); return asking === mine ? generateWorld(recipe, seed) : null;
-  } catch (error) { if (NONE.test(error)) return null; throw error; } finally { if (asking === mine) asking = null; }
+  else say(`${contents(viewer.world)}, all grown from the number ${island.seed}${island.seconds ? ` in ${island.seconds.toFixed(1)} seconds` : ''}.${untouched ? ` Drag to turn it, ${touch ? 'pinch' : 'scroll'} to come closer.` : ''}`);
 }
 
 const photoOf = (recipe) => `pictures/${recipe}-${shape}.webp`; photo.onload = () => { if (!growing()) return; photo.classList.add('ready'); if (!failed) tell(); };
@@ -88,27 +65,32 @@ function compose() {
 function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if (b.value === recipe) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
 /** Ends in the fog, or on a photo, with the controls ready for another try. */
 function fail(words) { failed = true; window.__READY__ = false; viewer.renderer.setAnimationLoop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
+/** Where WebGPU fails WebGL 2 may still do. The address holds the island, so the page starts again with that. */
+function startAgain() { const q = new URLSearchParams(location.search); q.delete('webgpu'); q.set('webgl', ''); turns++; location.replace(`?${q}`); }
+/** The graphics card gave up. After WebGL 2 there is nothing else. */
+function stopped({ api }) {
+  if (api === 'WebGPU') startAgain(); else if (viewer) { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; }
+}
 /** Brings an island. Whoever asks for another one meanwhile gets that: after every wait, an older turn gives way. */
 async function grow(recipe, seed) {
   if (lost) { location.reload(); return; }
-  const turn = ++turns, began = performance.now(), covered = turn === 1 ? null : close(recipe, seed); island = { recipe, seed, seconds: 0 }; failed = false;
+  const turn = ++turns, [made, since] = turn === 1 ? [first, began] : [generate(recipe, seed), performance.now()], covered = turn === 1 ? null : close(recipe, seed); island = { recipe, seed, seconds: 0 }; failed = false; away &&= turn === 1;
   mark(recipe, seed); $('walk').disabled = $('whale').disabled = true; if (location.search || turn > 1) document.title = `${named(recipe)} ${seed}, a procedural island`; tell();
   try {
-    const made = generate(recipe, seed); if (turn === 1) viewer.warmUp();
-    const world = await made; await covered; await letters; if (turn !== turns) return;
+    const world = await made; await covered; await letters; await viewer.idle; if (turn !== turns) return;
     if (!world) { fail(`No island grows from the number ${seed}. Try another one.`); return; }
-    viewer.renderer.setAnimationLoop(null); viewer.show(world); untouched = asked.photo === null; compose();
+    viewer.renderer.setAnimationLoop(null); viewer.show(world); untouched = asked.photo === null; compose(); await viewer.prepare();
     for (;;) {
-      await viewer.prepare(); if (turn !== turns) return;
-      viewer.frame(performance.now()); if (!(await viewer.drawn()) || turn !== turns) return;
+      if (turn !== turns) return;
       // The window may have changed since.
       if (laid.width !== stage.clientWidth || laid.height !== stage.clientHeight) compose();
       viewer.frame(performance.now()); if (!viewer.blank()) break;
       // What a graphics card cannot draw it may still draw plainly.
-      if (viewer.quality === 'low') { fail(`${photo.classList.contains('ready') ? 'This is a photo. ' : ''}Your graphics card could not draw the living island.`); return; } viewer.setQuality('low');
+      if (viewer.webgpu) throw new Error('The picture is empty');
+      if (viewer.quality === 'low') { fail(`${photo.classList.contains('ready') ? 'This is a photo. ' : ''}Your graphics card could not draw the living island.`); return; } await viewer.setQuality('low');
     }
-    island.seconds = (performance.now() - began) / 1000; $('walk').disabled = false; $('whale').disabled = !world.whale; body.classList.remove('growing'); tell(); rest(); viewer.renderer.setAnimationLoop(draw); window.__READY__ = true; // for tools/photos.sh
-  } catch (error) { console.error(error); if (turn === turns) fail('This island could not be drawn. Load the page again, or try another one.'); }
+    island.seconds = away ? 0 : (performance.now() - since) / 1000; $('walk').disabled = false; $('whale').disabled = !world.whale; body.classList.remove('growing'); tell(); rest(); viewer.renderer.setAnimationLoop(draw); window.__READY__ = true; // for tools/photos.sh
+  } catch (error) { console.error(error); if (turn !== turns) return; if (viewer.webgpu) startAgain(); else fail('This island could not be drawn. Load the page again, or try another one.'); }
 }
 function visit(recipe, seed) {
   const same = recipe === island.recipe && seed === island.seed;
@@ -125,14 +107,16 @@ function setHour(hour) {
 /** Draws plainer pictures where the device cannot keep up: fewer effects first, then fewer pixels. It never goes back, so that the picture does not flicker between two of them. */
 let times = [], shown = 0, late = 0, coarse = 1;
 function rest() { times = []; shown = 0; late = 0; }
+/** The last picture stays while the shaders for it are made. */
+function plainer(quality, scale) { viewer.setQuality(quality, scale).then(rest, (error) => { console.error(error); if (viewer.webgpu) startAgain(); }); }
 function keepUp(ms) {
-  if (asked.quality || asked.photo !== null) return;
+  if (asked.quality || asked.photo !== null || viewer.busy) return;
   if (shown) times.push(ms - shown); shown = ms; const sum = times.reduce((a, b) => a + b, 0); if (times.length < 80 && sum < 2400) return;
   const usual = times.sort((a, b) => a - b)[times.length >> 1]; times = []; late = usual > 27 ? late + (usual > 55 ? 2 : 1) : 0; if (late < 2) return;
   const next = usual > 55 ? 'low' : STEPS[STEPS.indexOf(viewer.quality) + 1]; rest();
-  if (viewer.quality !== 'low') viewer.setQuality(next); else if (usual > 36 && coarse > 0.6) viewer.setQuality('low', (coarse *= 0.8));
+  if (viewer.quality !== 'low') plainer(next); else if (usual > 36 && coarse > 0.6) plainer('low', (coarse *= 0.8));
 }
-addEventListener('visibilitychange', rest);
+addEventListener('visibilitychange', () => { away ||= document.hidden; rest(); });
 
 const arrows = new Set(), arm = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function draw(ms) { if (hourWanted !== null) { setHour(hourWanted); hourWanted = null; } keepUp(ms); viewer.frame(ms); }
@@ -159,7 +143,7 @@ function resize() {
   const { clientWidth: w, clientHeight: h } = stage; if (!w || !h) return; shape = shapeOf(stage); viewer.setSize(w, h); rest();
   if (growing() && photo.hasAttribute('src') && photo.getAttribute('src') !== photoOf(island.recipe)) photo.src = photoOf(island.recipe);
   // The name was set for the old window.
-  clearTimeout(settled); if (viewer.world) settled = setTimeout(() => { if (viewer.mode === 'air' && !growing() && (untouched || shape !== laid.shape)) compose(); }, 150);
+  clearTimeout(settled); if (viewer.world) settled = setTimeout(async () => { await viewer.idle; if (viewer.mode === 'air' && !growing() && (untouched || shape !== laid.shape)) compose(); }, 150);
 }
 
 function listen() {
@@ -183,17 +167,16 @@ function listen() {
   });
   addEventListener('keyup', (e) => { arrows.delete(e.code); press(e.code, false); }); addEventListener('blur', () => { arrows.clear(); keys.dispatchEvent(new Event('blur')); });
   createStick($('stick'), press);
-  viewer.renderer.domElement.addEventListener('webglcontextlost', () => { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; });
 }
 
 try {
   if (asked.photo !== null) body.classList.add('photo');
   shape = shapeOf(stage); tell();
-  viewer = createViewer({ parent: stage, keys, hour: asked.hour, onMode, onFrame, quality: asked.quality ?? (!touch ? 'high' : Math.min(innerWidth, innerHeight) < 600 ? 'low' : 'medium') });
-  window.__WORLD__ = viewer; onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
+  viewer = await createViewer({ parent: stage, keys, prefer: asked.prefer, hour: asked.hour, onStop: stopped, onMode, onFrame, quality: asked.quality ?? (!touch ? 'high' : Math.min(innerWidth, innerHeight) < 600 ? 'low' : 'medium') });
+  window.__WORLD__ = viewer; $('gpu').textContent = ` Here it is ${viewer.webgpu ? 'WebGPU' : 'WebGL 2'}.`; onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
   grow(asked.recipe, asked.seed);
 } catch (error) {
   console.error(error); $('band').inert = true;
   const { recipe } = asked; mark(recipe, SHOWN[recipe]); photo.onload = () => photo.classList.add('ready'); photo.src = photoOf(recipe);
-  say(`This is a photo of ${named(recipe)} ${SHOWN[recipe]}. ${/WebGL context|graphics card/.test(error) ? 'Your browser cannot draw the living island: it needs WebGL 2, which may be switched off or incomplete.' : 'The living island could not start. Load the page again.'}`);
+  say(`This is a photo of ${named(recipe)} ${SHOWN[recipe]}. ${/graphics card/.test(error) ? 'Your browser cannot draw the living island: it needs WebGL 2, which may be switched off or incomplete.' : 'The living island could not start. Load the page again.'}`);
 }

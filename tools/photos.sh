@@ -12,14 +12,16 @@ shoot() { # name, width, height, address, and what to wait for
 }
 # The islands in SHOWN of index.html, as lines like "village 26".
 islands=$(sed -n 's/.*const SHOWN = { \(.*\) };.*/\1/p' index.html | tr ',' '\n' | tr -d ' ' | tr ':' ' '); [ -n "$islands" ] || { echo "No SHOWN in index.html" >&2; exit 1; }; worlds=$(cut -d ' ' -f 1 <<< "$islands")
+# The whale breathes 5 and 15 seconds after the page began. On a photo that cloud would look like a flaw, so they are taken in between.
+grown='window.__READY__ && performance.now() > 9000'
 # A photo fills the picture and loses what does not fit. In narrow windows living islands keep the width of the view, and in wide ones its height. So each photo is as tall, or as wide, as its shape can be: see shapeOf in index.html.
 # In a window that is narrower still than the tall ones, viewer.js stops widening the angle, and the photo loses a little at the sides.
 while read -r world seed; do
   query="world=$world&seed=$seed&quality=high"
-  shoot "$world-wide" 1920 800 "?photo&$query" window.__READY__ & shoot "$world-square" 720 1056 "?photo&$query" window.__READY__ &
-  shoot "$world-tall" 720 1420 "?photo&$query" window.__READY__ & shoot "$world-small" 1280 800 "?photo=plain&$query" window.__READY__ & wait
+  shoot "$world-wide" 1920 800 "?photo&$query" "$grown" & shoot "$world-square" 720 1056 "?photo&$query" "$grown" &
+  shoot "$world-tall" 720 1420 "?photo&$query" "$grown" & shoot "$world-small" 1280 800 "?photo=plain&$query" "$grown" & wait
 done <<< "$islands"
-read -r world seed <<< "$islands"; shoot card 1200 630 "?photo&world=$world&seed=$seed&quality=high" window.__READY__ & shoot icon 180 180 icon.svg true & wait
+read -r world seed <<< "$islands"; shoot card 1200 630 "?photo&world=$world&seed=$seed&quality=high" "$grown" & shoot icon 180 180 icon.svg true & wait
 
 names=(card icon); for world in $worlds; do names+=("$world-wide" "$world-square" "$world-tall" "$world-small"); done
 for name in "${names[@]}"; do [ -s "$out/$name.png" ] || { echo "No picture of $name:" >&2; cat "$out/$name.log" >&2; exit 1; }; done

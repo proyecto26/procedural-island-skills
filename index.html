@@ -22,13 +22,17 @@
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <script type="importmap">{ "imports": { "three": "./three/three.module.min.js", "three/addons/": "./three/addons/" } }</script>
+  <script type="importmap">{ "imports": { "three": "./three/three.webgpu.js", "three/webgpu": "./three/three.webgpu.js", "three/tsl": "./three/three.tsl.js", "three/addons/": "./three/addons/" } }</script>
   <!-- files: tools/update.mjs writes this list -->
   <link rel="modulepreload" href="page.js">
-  <link rel="modulepreload" href="three/three.module.min.js">
+  <link rel="modulepreload" href="three/three.webgpu.js">
+  <link rel="modulepreload" href="three/three.core.js">
+  <link rel="modulepreload" href="three/three.nodes.js">
   <link rel="modulepreload" href="cover.js">
+  <link rel="modulepreload" href="three/three.tsl.js">
   <link rel="modulepreload" href="engine/core/random.js">
   <link rel="modulepreload" href="engine/core/math.js">
+  <link rel="modulepreload" href="islands.js">
   <link rel="modulepreload" href="engine/world/generate.js">
   <link rel="modulepreload" href="engine/core/route.js">
   <link rel="modulepreload" href="engine/build/plans.js">
@@ -47,17 +51,17 @@
   <link rel="modulepreload" href="three/addons/controls/OrbitControls.js">
   <link rel="modulepreload" href="engine/walk.js">
   <link rel="modulepreload" href="engine/render/pipeline.js">
-  <link rel="modulepreload" href="three/addons/postprocessing/Pass.js">
-  <link rel="modulepreload" href="three/addons/postprocessing/UnrealBloomPass.js">
-  <link rel="modulepreload" href="three/addons/shaders/CopyShader.js">
-  <link rel="modulepreload" href="three/addons/shaders/LuminosityHighPassShader.js">
+  <link rel="modulepreload" href="three/addons/tsl/display/BloomNode.js">
   <link rel="modulepreload" href="engine/render/detail.js">
+  <link rel="modulepreload" href="engine/render/noise.js">
+  <link rel="modulepreload" href="engine/render/renderer.js">
   <link rel="modulepreload" href="engine/render/sky.js">
   <link rel="modulepreload" href="engine/render/water.js">
   <link rel="modulepreload" href="engine/render/simple.js">
   <link rel="modulepreload" href="engine/world/build.js">
   <link rel="modulepreload" href="engine/build/kit.js">
   <link rel="modulepreload" href="engine/render/surfaces.js">
+  <link rel="modulepreload" href="engine/render/material.js">
   <link rel="modulepreload" href="engine/build/bridges.js">
   <link rel="modulepreload" href="engine/build/buildings.js">
   <link rel="modulepreload" href="engine/build/parts.js">
@@ -73,6 +77,7 @@
   <link rel="modulepreload" href="engine/render/plants.js">
   <link rel="modulepreload" href="engine/render/trees.js">
   <link rel="modulepreload" href="engine/render/whale.js">
+  <link rel="modulepreload" href="engine/render/skin.js">
   <link rel="modulepreload" href="engine/render/spray.js">
   <!-- /files -->
 </head>
@@ -116,7 +121,7 @@
 
   <dialog id="skill" aria-labelledby="skill-title">
     <h2 id="skill-title" tabindex="-1" autofocus>Grow islands in your own game</h2>
-    <p>Procedural Island Skills teaches Claude Code, Codex and other coding agents to build worlds like these. The three.js engine that draws this page is part of it.</p>
+    <p>Procedural Island Skills teaches Claude Code, Codex and other coding agents to build worlds like these. The three.js engine that draws this page is part of it. It uses WebGPU where that is faster, and WebGL 2 everywhere else.<span id="gpu"></span></p>
     <div class="command"><code>npx skills add proyecto26/procedural-island-skills</code><button type="button">Copy</button></div>
     <p>Then tell your agent what you need:</p>
     <blockquote>Create a volcanic island with a stone village, and give me three seeds to choose from.</blockquote>
@@ -127,6 +132,7 @@
     <form method="dialog"><button>Back to the island</button></form>
   </dialog>
   <script src="skill.js" defer></script>
+  <script type="module" src="islands.js"></script>
   <script type="module" src="page.js"></script>
 </body>
 </html>

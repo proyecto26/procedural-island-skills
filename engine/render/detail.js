@@ -1,5 +1,6 @@
-import * as THREE from 'three';
-import { createRandom, NOISE_GLSL } from '../core/random.js';
+import * as THREE from 'three/webgpu';
+import { dFdx, dFdy, renderGroup, smoothstep, texture, uniform } from 'three/tsl';
+import { createRandom } from '../core/random.js';
 
 // Pictures made of numbers: computed once, shared by every material, no files. They repeat without a seam, and their
 // mipmaps average whatever is smaller than a pixel, so surfaces are rich up close and calm far away.
@@ -132,12 +133,12 @@ export function heapChannels() {
 }
 
 let made;
-/** The uniforms that shaders with DETAIL_GLSL need. */
+/** The three pictures. They are made when the first shader asks for them. */
 export function details() {
-  made ??= { uDetail: { value: picture(SIZE, SIZE, detailChannels()) }, uWaves: { value: picture(WAVES, WAVES, waveChannels()) }, uHeaps: { value: picture(HEAPS.width, HEAPS.height, heapChannels()) } };
+  made ??= { detail: picture(SIZE, SIZE, detailChannels()), waves: picture(WAVES, WAVES, waveChannels()), heaps: picture(HEAPS.width, HEAPS.height, heapChannels()) };
   return made;
 }
-export function disposeDetails() { if (made) for (const { value } of Object.values(made)) value.dispose(); made = undefined; }
+export function disposeDetails() { if (made) for (const map of Object.values(made)) map.dispose(); made = undefined; }
 
 let began = 0, last = NaN;
 /**
@@ -150,31 +151,27 @@ export function clock(seconds) {
   last = seconds; return seconds - began;
 }
 
+/** A value that shaders read and that stays the same while one picture is drawn. Set its `value`. */
+export const shared = (value) => uniform(value).setGroup(renderGroup);
 /**
- * What every material of a world reads each frame. uClouds x, y: how far the clouds have moved; z: how dark their shadow is.
+ * What every material of a world reads each frame. uTime: seconds, from `clock`. uClouds x, y: how far the clouds have moved; z: how dark their shadow is.
  * uThin: 1 while the pipeline draws the scene. Blades then leave a mark in the alpha channel, for lamps light both sides of them, and leaves get soft edges.
  */
-export const SHARED = { uNight: { value: 0 }, uClouds: { value: new THREE.Vector3(0, 0, 0.42) }, uThin: { value: 0 }, uInside: { value: 0 } };
+export const SHARED = { uTime: shared(0), uNight: shared(0), uClouds: shared(new THREE.Vector3(0, 0, 0.42)), uThin: shared(0), uInside: shared(0) };
 
-export const DETAIL_GLSL = /* glsl */ `
-  ${NOISE_GLSL}
-  uniform sampler2D uDetail; uniform vec3 uClouds; uniform float uNight;
-  // Layered noise in 0..1. One unit of p is about one blob.
-  float fbm(vec2 p) { return texture2D(uDetail, p * ${(1 / CELLS).toFixed(5)}).r; }
-  vec2 fbm2(vec2 p) { return texture2D(uDetail, p * ${(1 / CELLS).toFixed(5)}).rg; }
-  /** 1 along the cracks between cells one unit wide, 0 away from them. */
-  float cracks(vec2 p, float width) { return 1.0 - smoothstep(0.0, width, texture2D(uDetail, p * ${(1 / CELLS).toFixed(5)}).b); }
-  /** 1 in the open, less under a cloud. The shadows drift over the land with the wind. */
-  float cloudShade(vec3 p) {
-    vec2 q = (p.xz + p.y * 0.8) * 0.0021 + uClouds.xy;
-    float cover = texture2D(uDetail, q).r * 0.7 + texture2D(uDetail, q * 2.7 + 0.31).g * 0.3;
-    return 1.0 - uClouds.z * smoothstep(0.52, 0.66, cover);
-  }`;
-
-/** Lets the shadows of the clouds pass over a standard material. Call it inside onBeforeCompile, after your own changes. */
-export function underClouds(shader) {
-  Object.assign(shader.uniforms, details(), SHARED);
-  if (!shader.fragmentShader.includes('cloudShade')) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${DETAIL_GLSL}`);
-  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', /* glsl */ `#include <lights_fragment_begin>
-    { float open = cloudShade(cameraPosition - vViewPosition * mat3(viewMatrix)); reflectedLight.directDiffuse *= open; reflectedLight.directSpecular *= open; }`);
+/** Layered noise in 0..1. One unit of p is about one blob. `fbm2` gives two at once. */
+export const fbm2 = (p) => texture(details().detail, p.mul(1 / CELLS)).rg;
+export const fbm = (p) => texture(details().detail, p.mul(1 / CELLS)).r;
+/**
+ * The same, for inside an `If` that only some pixels enter. There a graphics card cannot tell how fine the noise should be.
+ * `grain` is how much p changes from one pixel to the next: `grainOf(p)`, taken before the `If`, times whatever p is multiplied by.
+ */
+export const fbmWith = (p, [x, y], times = 1) => texture(details().detail, p.mul(1 / CELLS)).grad(x.mul(times / CELLS), y.mul(times / CELLS)).r;
+export const grainOf = (p) => [dFdx(p).toVar(), dFdy(p).toVar()];
+/** 1 along the cracks between cells one unit wide, 0 away from them. */
+export const cracks = (p, width) => smoothstep(0, width, texture(details().detail, p.mul(1 / CELLS)).b).oneMinus();
+/** 1 in the open, less under a cloud, for a place in the world. The shadows drift over the land with the wind. */
+export function cloudShade(p) {
+  const { uClouds } = SHARED, q = p.xz.add(p.y.mul(0.8)).mul(0.0021).add(uClouds.xy).toVar(), map = details().detail;
+  return smoothstep(0.52, 0.66, texture(map, q).r.mul(0.7).add(texture(map, q.mul(2.7).add(0.31)).g.mul(0.3))).mul(uClouds.z).oneMinus();
 }

@@ -1,7 +1,10 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
+import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, cos, Discard, dot, exp, float, floor, Fn, fract, If, length, max, min, mix, normalize, positionGeometry, pow, sin, smoothstep, sqrt, step, varying, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 import { stream } from '../core/random.js';
 import { placeOn, whaleAt, whaleEvents } from '../world/whale.js';
-import { DETAIL_GLSL, details, SHARED } from './detail.js';
+import { cloudShade, fbmWith, grainOf, shared } from './detail.js';
+import { ebb, islandHash } from './noise.js';
+import { airUniforms } from './sky.js';
 
 const TAU = Math.PI * 2;
 
@@ -43,6 +46,55 @@ const KINDS = {
 };
 const NAMES = Object.keys(KINDS), ALL = NAMES.reduce((sum, name) => sum + KINDS[name].count, 0);
 
+/** Round drops, at most one in each cell of a grid and one in some of them. From afar, where a pixel is `coarse` cells wide, only their average is left. */
+function beads(p, share, coarse) {
+  const id = floor(p).toVar(), luck = islandHash(id).toVar(), wide = fract(luck.mul(31)).mul(0.26).add(0.16).mul(smoothstep(0, 0.10, share.sub(luck))).toVar();
+  const one = ebb(wide.add(0.001), wide.mul(0.45), length(p.sub(id).sub(0.5).sub(vec2(fract(luck.mul(13)), fract(luck.mul(57))).sub(0.5).mul(wide.mul(2).oneMinus()))));
+  return mix(one, share.mul(0.16), smoothstep(0.5, 1.2, coarse));
+}
+
+// What each puff knows. source: place and time of birth. way: speed at first, seconds of life. look: size at first and at last, how hard the air holds it, weight. sort: water (1) or mist (0), how dense, a number of its own.
+const source = attribute('source', 'vec4'), way = attribute('way', 'vec4'), look = attribute('look', 'vec4'), sort = attribute('sort', 'vec3');
+/** What it hands to its pixels: where they are on its square, there in metres, and in the world. */
+const at = varying(positionGeometry.xy), kind = varying(sort), metres = varyingProperty('vec2', 'vMetres'), place = varyingProperty('vec3', 'vPlace');
+
+function spraySquare(now) {
+  return Fn(() => {
+    const seconds = now.sub(source.w).toVar(), age = seconds.div(max(way.w, 0.01)).toVar(), corner = vec4(2, 2, 2, 1).toVar(); metres.assign(vec2(0)); place.assign(vec3(0));
+    If(seconds.greaterThanEqual(0).and(age.lessThanEqual(1)).and(sort.y.greaterThan(0)), () => {
+      // Pulled down by its weight, held by the air, and mist is taken along by the wind.
+      const end = vec3(0.8, 0, 0.55).mul(0.9).mul(sort.x.oneMinus()).sub(vec3(0, look.w.div(look.z), 0)).toVar(), left = exp(look.z.mul(seconds).negate()).toVar();
+      const to = source.xyz.add(end.mul(seconds)).add(way.xyz.sub(end).mul(left.oneMinus()).div(look.z)).toVar(), speed = end.add(way.xyz.sub(end).mul(left));
+      const size = mix(look.x, look.y, age.oneMinus().mul(age.oneMinus()).oneMinus()).toVar(), turn = sort.z.add(seconds.mul(0.25).mul(fract(sort.z).sub(0.5))).toVar();
+      // Water is drawn out along the way it flies.
+      const along = cameraViewMatrix.mul(vec4(speed, 0)).xy.toVar(), axis = mix(vec2(cos(turn), sin(turn)), along.div(max(length(along), 0.01)), step(0.5, sort.x)).toVar(), off = positionGeometry.xy.mul(size).mul(vec2(sort.x.mul(min(length(along).mul(0.12), 0.9)).add(1), 1)).toVar();
+      const shift = vec4(axis.mul(off.x).add(vec2(axis.y.negate(), axis.x).mul(off.y)), 0, 0).toVar(); metres.assign(positionGeometry.xy.mul(size)); place.assign(to.add(cameraWorldMatrix.mul(shift).xyz));
+      corner.assign(cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(to, 1)).add(shift)));
+    });
+    return corner;
+  })();
+}
+
+function sprayLook(now, { uSunDir, uSunColor, uSkyTop, uHorizon }, uStrength, uAmbient) {
+  const age = varying(now.sub(source.w).div(max(way.w, 0.01)));
+  return Fn(() => {
+    const r = length(at).toVar(), a = float(0).toVar(), m = metres.add(kind.z.mul(7)).toVar(), grain = grainOf(m), wide = grainOf(at), coarse = length(abs(grain[0]).add(abs(grain[1]))).toVar();
+    If(kind.x.greaterThan(0.5), () => {
+      // Water tears as it flies: white froth first, then strings and drops.
+      const froth = fbmWith(m.mul(3.1), grain, 3.1).mul(0.55).add(fbmWith(m.mul(9).add(3), grain, 9).mul(0.45)), share = mix(0.95, 0.10, smoothstep(0, 0.9, age)).toVar();
+      a.assign(max(smoothstep(0, 0.20, froth.sub(0.30).sub(age.mul(0.62))).mul(0.92), max(beads(m.mul(11), share.mul(0.75), coarse.mul(11)), beads(m.mul(27), share, coarse.mul(27)).mul(0.8))));
+      a.mulAssign(ebb(1, 0.25, r.add(fbmWith(at.mul(1.6).add(kind.z), wide, 1.6).sub(0.5).mul(0.9))).mul(smoothstep(0, 0.05, age)).mul(ebb(1, 0.7, age)));
+    }).Else(() => {
+      a.assign(smoothstep(0.10, 1, r.add(fbmWith(at.mul(1.5).add(kind.z.mul(3)).add(now.mul(0.06)), wide, 1.5).sub(0.5).mul(1.5))).oneMinus().mul(smoothstep(0, 0.05, age)).mul(pow(max(age.oneMinus(), 0), 1.5)));
+    });
+    a.mulAssign(kind.y.mul(smoothstep(-0.10, 0.45, place.y))); Discard(a.lessThan(0.004));
+    // Each puff is lit like a ball, and those near the water lie in the shade of the others. Against the sun fine drops glow.
+    const facing = dot(vec3(at, sqrt(max(r.mul(r).oneMinus(), 0))), cameraViewMatrix.mul(vec4(uSunDir, 0)).xyz), lit = facing.mul(0.5).add(0.5).mul(mix(0.50, 1, smoothstep(0, 2.6, place.y))).mul(fract(kind.z.mul(3.7)).mul(0.42).add(0.72)).toVar(), through = pow(max(dot(normalize(place.sub(cameraPosition)), uSunDir), 0), 5);
+    const light = uSunColor.mul(uStrength).mul(cloudShade(place)).mul(lit.mul(0.190).add(through.mul(0.28)).add(0.035)).add(mix(uHorizon, uSkyTop, 0.5).mul(uAmbient).mul(lit.mul(0.34).add(0.46)));
+    return vec4(vec3(0.88, 0.93, 0.95).mul(light), min(a, 1));
+  })();
+}
+
 /**
  * All the spray of one whale in a single draw. It hides nothing and lies over the water, so it must be drawn after it: `water.setGround({ …, whale })` sees to that.
  * Where every drop goes follows from the time of the event alone, so it looks the same after a jump in time and on every machine.
@@ -51,50 +103,7 @@ export function createSpray(whale, atmosphere) {
   const geometry = new THREE.InstancedBufferGeometry(), list = (size) => new THREE.InstancedBufferAttribute(new Float32Array(ALL * size), size).setUsage(THREE.DynamicDrawUsage), source = list(4), way = list(4), look = list(4), sort = list(3), shown = {}; let born = 0;
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); geometry.setIndex([0, 1, 2, 1, 3, 2]); geometry.instanceCount = ALL;
   Object.entries({ source, way, look, sort }).forEach(([name, a]) => geometry.setAttribute(name, a));
-  const uniforms = { ...details(), ...SHARED, uNow: { value: 0 }, uSunColor: { value: atmosphere.sunColor }, uSunDir: { value: atmosphere.sunDirection }, uSkyTop: { value: atmosphere.top }, uHorizon: { value: atmosphere.horizon }, uStrength: { value: 1 }, uAmbient: { value: 1 } };
-  const material = new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false,
-    vertexShader: /* glsl */ `
-      // source: place and time of birth. way: speed at first, seconds of life. look: size at first and at last, how hard the air holds it, weight. sort: water or mist, how dense, a number of its own.
-      attribute vec4 source, way, look; attribute vec3 sort; uniform float uNow; varying vec2 vAt, vMetres; varying vec3 vSort, vPlace; varying float vAge;
-      void main() {
-        float seconds = uNow - source.w, age = seconds / max(way.w, 0.01); vAge = age; vSort = sort; vAt = position.xy; vMetres = vec2(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vPlace = vec3(0.0);
-        if (seconds < 0.0 || age > 1.0 || sort.y <= 0.0) return;
-        // Pulled down by its weight, held by the air, and mist is taken along by the wind.
-        vec3 end = vec3(0.8, 0.0, 0.55) * 0.9 * (1.0 - sort.x) - vec3(0.0, look.w / look.z, 0.0); float left = exp(-look.z * seconds);
-        vec3 at = source.xyz + end * seconds + (way.xyz - end) * (1.0 - left) / look.z, speed = end + (way.xyz - end) * left;
-        float size = mix(look.x, look.y, 1.0 - (1.0 - age) * (1.0 - age)), turn = sort.z + seconds * 0.25 * (fract(sort.z) - 0.5);
-        // Water is drawn out along the way it flies.
-        vec4 p = viewMatrix * vec4(at, 1.0); vec2 along = (viewMatrix * vec4(speed, 0.0)).xy, axis = mix(vec2(cos(turn), sin(turn)), along / max(length(along), 0.01), step(0.5, sort.x)), off = position.xy * size * vec2(1.0 + sort.x * min(length(along) * 0.12, 0.9), 1.0);
-        vec2 shift = axis * off.x + vec2(-axis.y, axis.x) * off.y; p.xy += shift; vMetres = position.xy * size; vPlace = at + (vec4(shift, 0.0, 0.0) * viewMatrix).xyz;
-        gl_Position = projectionMatrix * p;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uSunColor, uSunDir, uSkyTop, uHorizon; uniform float uStrength, uAmbient, uNow; varying vec2 vAt, vMetres; varying vec3 vSort, vPlace; varying float vAge;
-      ${DETAIL_GLSL}
-      /** Round drops, at most one in each cell of a grid and one in some of them. From afar only their average is left. */
-      float beads(vec2 p, float share) {
-        vec2 id = floor(p); float luck = islandHash(id), wide = (0.16 + 0.26 * fract(luck * 31.0)) * smoothstep(0.0, 0.10, share - luck);
-        float one = ebb(wide + 0.001, wide * 0.45, length(p - id - 0.5 - (vec2(fract(luck * 13.0), fract(luck * 57.0)) - 0.5) * (1.0 - wide * 2.0)));
-        return mix(one, share * 0.16, smoothstep(0.5, 1.2, length(fwidth(p))));
-      }
-      void main() {
-        float r = length(vAt), rest = max(0.0, 1.0 - r * r), a; vec2 m = vMetres + vSort.z * 7.0;
-        if (vSort.x > 0.5) {
-          // Water tears as it flies: white froth first, then strings and drops.
-          float froth = fbm(m * 3.1) * 0.55 + fbm(m * 9.0 + 3.0) * 0.45, share = mix(0.95, 0.10, smoothstep(0.0, 0.9, vAge));
-          a = max(smoothstep(0.0, 0.20, froth - 0.30 - vAge * 0.62) * 0.92, max(beads(m * 11.0, share * 0.75), beads(m * 27.0, share) * 0.8));
-          a *= ebb(1.0, 0.25, r + (fbm(vAt * 1.6 + vSort.z) - 0.5) * 0.9) * smoothstep(0.0, 0.05, vAge) * ebb(1.0, 0.7, vAge);
-        } else a = (1.0 - smoothstep(0.10, 1.0, r + (fbm(vAt * 1.5 + vSort.z * 3.0 + uNow * 0.06) - 0.5) * 1.5)) * smoothstep(0.0, 0.05, vAge) * pow(max(1.0 - vAge, 0.0), 1.5);
-        a *= vSort.y * smoothstep(-0.10, 0.45, vPlace.y); if (a < 0.004) discard;
-        // Each puff is lit like a ball, and those near the water lie in the shade of the others. Against the sun fine drops glow.
-        float facing = dot(vec3(vAt, sqrt(rest)), (viewMatrix * vec4(uSunDir, 0.0)).xyz), lit = (0.5 + 0.5 * facing) * mix(0.50, 1.0, smoothstep(0.0, 2.6, vPlace.y)) * (0.72 + 0.42 * fract(vSort.z * 3.7)), through = pow(max(dot(normalize(vPlace - cameraPosition), uSunDir), 0.0), 5.0);
-        vec3 light = uSunColor * uStrength * cloudShade(vPlace) * (0.035 + 0.190 * lit + through * 0.28) + mix(uHorizon, uSkyTop, 0.5) * uAmbient * (0.46 + 0.34 * lit);
-        gl_FragColor = vec4(vec3(0.88, 0.93, 0.95) * light, min(a, 1.0));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const uNow = shared(0), uStrength = shared(1), uAmbient = shared(1), material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, vertexNode: spraySquare(uNow), fragmentNode: sprayLook(uNow, airUniforms(atmosphere), uStrength, uAmbient) });
   const mesh = Object.assign(new THREE.Mesh(geometry, material), { name: 'spray', frustumCulled: false, visible: false, renderOrder: 3 });
 
   /** Writes down where every puff of an event begins. Times count from `born`, or a clock that has run for days would be too coarse for them. */
@@ -120,10 +129,10 @@ export function createSpray(whale, atmosphere) {
     }
   }
   return {
-    mesh,
+    mesh, now: uNow,
     update(time) {
       const now = {}; for (const e of whaleEvents(time - 7, time)) if (KINDS[e.kind] && time - e.time < KINDS[e.kind].lasts) now[e.kind] = e.time;
-      mesh.visible = NAMES.some((name) => now[name] !== undefined); uniforms.uStrength.value = atmosphere.strength; uniforms.uAmbient.value = atmosphere.ambient;
+      mesh.visible = NAMES.some((name) => now[name] !== undefined); uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient;
       if (!mesh.visible) return;
       // Everything is written again when something new happens, from the same moment on, so that times stay small.
       if (NAMES.some((name) => now[name] !== undefined && now[name] !== shown[name])) {
@@ -131,7 +140,7 @@ export function createSpray(whale, atmosphere) {
         for (const name of NAMES) { if (now[name] !== undefined) fill(name, now[name], first); else for (let i = 0; i < KINDS[name].count; i++) sort.setY(first + i, 0); shown[name] = now[name]; first += KINDS[name].count; }
         for (const a of [source, way, look, sort]) a.needsUpdate = true;
       }
-      uniforms.uNow.value = time - born;
+      uNow.value = time - born;
     },
     dispose() { mesh.removeFromParent(); geometry.dispose(); material.dispose(); },
   };
