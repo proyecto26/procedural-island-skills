@@ -40,7 +40,7 @@ to be seen. Then it only looks every three seconds whether that is still so, or 
 
 Measured on an M2 Max with a 4K display, while the Mac was busy with other work: about 0.2 % of one core and no graphics work behind other
 windows, and 61 % of one core and half of the graphics card while it shows. It takes about 850 MB of memory. That is a lot for a wallpaper:
-`--rate 15` and `--quality calm` ask for less.
+`--rate 15` draws half as often. `calm`, the lightest quality, is already the default.
 
 ## How it differs from the page
 
