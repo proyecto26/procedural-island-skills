@@ -45,6 +45,10 @@ Islands are 160 to 190 m across. `radius` in the recipe makes them larger or sma
 
 The same recipe and seed always give the same world, to the last bit, in every browser: generation avoids the maths functions that JavaScript engines round differently. A new mix of terrain, buildings, trees and colours is a new entry in [`recipes.js`](skills/procedural-worlds/assets/engine/src/world/recipes.js); four come included. New shapes such as canyons or lava need code, which the skill explains.
 
+## Live wallpaper
+
+[`wallpaper/`](wallpaper) turns the whale and its island into a live wallpaper for macOS, drawn without a browser on [ThreeRT](https://github.com/meshy-dev/ThreeRT). You build it yourself, on a Mac with Apple silicon.
+
 ## Limits
 
 - No caves, dungeons, sound or gameplay such as keys, enemies and puzzles. The whale is the only animal.

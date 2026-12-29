@@ -38,6 +38,10 @@ With `open`, put them after `--args`.
 It draws up to 30 pictures a second, and 15 in Low Power Mode. It stops when windows hide 97 % of the space for windows, or when nothing of it is
 to be seen. Then it only looks every three seconds whether that is still so, or not even that.
 
+Measured on an M2 Max with a 4K display, while the Mac was busy with other work: about 0.2 % of one core and no graphics work behind other
+windows, and 61 % of one core and half of the graphics card while it shows. It takes about 850 MB of memory. That is a lot for a wallpaper:
+`--rate 15` and `--quality calm` ask for less.
+
 ## How it differs from the page
 
 three.js is the 0.188 of our engine, not the 0.187 of the examples. The shader compiler of ThreeRT refuses two forms of WGSL that this version
