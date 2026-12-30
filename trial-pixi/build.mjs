@@ -1,6 +1,6 @@
 // Two pages from the same source: out/page.js draws with three.js too, translates the code and compares; out/pixi.js has PixiJS only and reads
 // the code that bake.mjs wrote. There nothing of three.js is left but its shapes and its arithmetic.
-import { build } from 'esbuild'; import { writeFile } from 'node:fs/promises';
+import { build } from 'esbuild'; import { copyFile } from 'node:fs/promises';
 const here = import.meta.dirname, engine = new URL('../skills/procedural-worlds/assets/engine/src', import.meta.url).pathname, core = `${here}/node_modules/three/build/three.core.js`;
 const find = (b) => b.onResolve({ filter: /^@engine\// }, ({ path }) => ({ path: path.replace('@engine', engine) }));
 const both = { bundle: true, format: 'esm', sourcemap: false, logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] };
@@ -23,5 +23,5 @@ export class PhysicalLightingModel {}\n${GPU.filter((n) => !['NodeMaterial', 'Me
 } };
 const pages = process.argv[2] === 'sole' ? [] : [build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/page.js`, plugins: [one] })];
 const [, { metafile }] = [await Promise.all(pages), await build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/pixi.js`, plugins: [sole], minify: true, metafile: true })];
-await writeFile(`${here}/out/pixi.html`, '<!doctype html><meta charset="utf-8"><title>PixiJS 3D trial</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#222}canvas{display:block}</style><script type="module" src="pixi.js"></script>\n');
+await copyFile(`${here}/src/watch.html`, `${here}/out/pixi.html`);
 const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('pixi.js', JSON.stringify(by));

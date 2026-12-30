@@ -253,13 +253,8 @@ if (!params.has('bake')) try { for (let i = 0; i < 4; i++) { const t0 = performa
 if (params.has('fps')) { const n = Number(params.get('frames') ?? 240), times = []; let last = performance.now(); for (let i = 0; i < n; i++) { if (!params.has('still')) for (const f of fresh) f(); app.render(); await new Promise(requestAnimationFrame); const now = performance.now(); times.push(now - last); last = now; } const late = times.slice(n / 2).sort((a, b) => a - b); log('frames: first second', times.slice(0, 60).reduce((a, b) => a + b, 0).toFixed(0), 'ms; later median', late[Math.floor(late.length * 0.5)].toFixed(1), 'ms, 95%', late[Math.floor(late.length * 0.95)].toFixed(1), 'ms, worst', late[late.length - 1].toFixed(1), 'ms; slow at', times.map((t, k) => (t > 40 ? `${k}:${t.toFixed(0)}` : '')).filter(Boolean).join(' ')); }
 window.APP = app; window.view3d = view3d; window.DONE = true;
 if (telling) { await tell({ done: true }); const shot = await new Promise((r) => app.canvas.toBlob(r, 'image/jpeg', 0.85)); if (shot) await fetch(`/report?name=${telling}.jpg`, { method: 'POST', body: shot }).catch(() => {}); const [next, ...rest] = (params.get('chain') ?? '').split(';').filter(Boolean); if (next) setTimeout(() => location.replace(`?${next}${rest.length ? `&chain=${encodeURIComponent(rest.join(';'))}` : ''}`), 1500); } log('pixi done', Math.round(performance.now()), 'ms');
-// On a page served from elsewhere: the results are written below the picture and, with back=<address in the local network>, the same tab takes them
-// there (numbers and a small picture, in the address). Only private addresses are followed.
-if (params.has('fps')) {
-  const lines = [`${api} asked ${params.get('api') ?? 'webgpu'}, gpu ${Boolean(navigator.gpu)}, ${innerWidth}x${innerHeight} @${devicePixelRatio}`, ...(window.LOG ?? []).filter((l) => /^(ready|frame|pixi done|ERROR|REJECTED)/.test(l))].map((l) => l.slice(0, 500));
-  const pre = document.createElement('pre'); pre.style.color = '#fff'; pre.style.whiteSpace = 'pre-wrap'; pre.textContent = lines.join('\n'); document.body.append(pre);
-  const back = params.get('back') ?? ''; if (/^192\.168\.\d{1,3}\.\d{1,3}:\d{4,5}$/.test(back)) {
-    const small = document.createElement('canvas'); small.width = 400; small.height = 240; app.render(); small.getContext('2d').drawImage(app.canvas, 0, 0, 400, 240);
-    setTimeout(() => location.replace(`http://${back}/result?${new URLSearchParams({ key: params.get('key') ?? '', name: params.get('name') ?? 'x', lines: lines.join('\n'), agent: navigator.userAgent, picture: small.toDataURL('image/jpeg', 0.6).split(',')[1] })}`), 1500);
-  }
+// In pixi.html, src/watch.html shows the results and may take them to an address in the local network, with a small picture.
+if (params.has('fps') && window.takeBack) {
+  const small = document.createElement('canvas'); small.width = 400; small.height = 240; app.render(); small.getContext('2d').drawImage(app.canvas, 0, 0, 400, 240);
+  window.takeBack([`${api} asked ${params.get('api') ?? 'webgpu'}, gpu ${Boolean(navigator.gpu)}, ${innerWidth}x${innerHeight} @${devicePixelRatio}`, ...(window.LOG ?? []).filter((l) => /^(ready|frame|pixi done)/.test(l)).map((l) => l.slice(0, 500))], small.toDataURL('image/jpeg', 0.6).split(',')[1]);
 }
