@@ -1,1 +1,14 @@
-<!doctype html><meta charset="utf-8"><title>PixiJS 3D trial</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#222}canvas{display:block}</style><script type="module" src="pixi.js"></script>
+<!doctype html><meta charset="utf-8"><title>PixiJS 3D trial</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#222}canvas{display:block}pre{color:#fff;white-space:pre-wrap}</style>
+<script>
+// With back=<private address>, whatever happens is taken there by this same tab: the results, an error, a page that was closed and loaded again, or no end after 75 s.
+{ const q = new URLSearchParams(location.search), back = q.get('back') ?? '', name = q.get('name') ?? 'x', key = q.get('key') ?? '', said = []; let gone = false;
+  const say = (t) => { if (said.length < 14) said.push(String(t).slice(0, 700)); };
+  window.takeBack = (lines, picture = '') => { if (gone) return; const all = [...lines, ...said.map((t) => `SAID ${t}`)]; const pre = document.createElement('pre'); pre.textContent = all.join('\n'); document.body?.append(pre);
+    if (!/^192\.168\.\d{1,3}\.\d{1,3}:\d{4,5}$/.test(back)) return; gone = true; setTimeout(() => location.replace(`http://${back}/result?${new URLSearchParams({ key, name, lines: all.join('\n'), agent: navigator.userAgent, picture })}`), 1200); };
+  const state = () => (window.LOG ?? []).filter((l) => /^(ready|frame|pixi)/.test(l));
+  for (const k of ['error', 'warn']) { const f = console[k]; console[k] = (...a) => { say(a.map((v) => v?.message ?? v).join(' ')); f.apply(console, a); }; }
+  addEventListener('error', (e) => window.takeBack([`FAILED ${e.message} ${e.filename?.split('/').pop()}:${e.lineno}:${e.colno}`, ...state()])); addEventListener('unhandledrejection', (e) => window.takeBack([`FAILED ${e.reason?.message ?? e.reason} ${(e.reason?.stack ?? '').slice(0, 500)}`, ...state()]));
+  const open = globalThis.GPUAdapter?.prototype.requestDevice; if (open) GPUAdapter.prototype.requestDevice = async function (...a) { const d = await open.apply(this, a); d.addEventListener('uncapturederror', (e) => say(`GPU ${e.error.message}`)); d.lost.then((l) => say(`LOST ${l.reason} ${l.message}`)); return d; };
+  if (back) { const mark = `begun ${key} ${name}`; if (sessionStorage.getItem(mark)) window.takeBack(['CLOSED: the browser closed the page and loaded it again']); else { sessionStorage.setItem(mark, '1'); setTimeout(() => window.takeBack(['NO END after 75 s', ...state()]), 75000); const s = document.createElement('script'); s.type = 'module'; s.src = `pixi.js?${key}`; document.head.append(s); } }
+  else document.write('<script type="module" src="pixi.js"><\/script>'); }
+</script>
