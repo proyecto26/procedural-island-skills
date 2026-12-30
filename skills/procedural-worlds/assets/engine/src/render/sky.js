@@ -95,7 +95,7 @@ export function createSky(atmosphere) {
 
 /**
  * Light that comes from everywhere but the sun: a softer sky above and warm light bounced off the ground below.
- * With the plain sky alone, everything in the shade turns blue. Its `texture` goes to `scene.environment`. Call `update` after a change of hour.
+ * With the plain sky alone, everything in the shade turns blue. Its `texture` goes to `scene.environment`; `scene` is what it shows, for a renderer that makes a map of its own. Call `update` after a change of hour.
  */
 export function createEnvironment(renderer, atmosphere, ground = '#6f6a4c') {
   const soft = { ...atmosphere, top: new THREE.Color(), horizon: new THREE.Color() }, sky = createSky(soft), generator = new THREE.PMREMGenerator(renderer);
@@ -105,6 +105,7 @@ export function createEnvironment(renderer, atmosphere, ground = '#6f6a4c') {
   const near = new THREE.Color(), far = new THREE.Color(), tint = new THREE.Color(), gray = new THREE.Color('#c9c8c0'), dusk = new THREE.Color('#33415f');
   let target = null;
   const view = {
+    scene: around,
     get texture() { return target.texture; },
     update() {
       const { night } = atmosphere; soft.top.copy(atmosphere.top).lerp(tint.copy(gray).lerp(dusk, night), 0.5); soft.horizon.copy(atmosphere.horizon).lerp(atmosphere.glow, 0.4);

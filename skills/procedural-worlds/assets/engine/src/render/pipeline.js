@@ -42,7 +42,7 @@ const AO = (samples, { at, facing }, { color, texel, scale }) => Fn(() => {
 })();
 
 /** r: how much sunlit mist lies between the camera and each point. g: how far the point is. */
-const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken } }) => Fn(() => {
+const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken, reached: open } }) => Fn(() => {
   const v = at(screenUV).toVar(), lit = float(0).toVar();
   if (steps) If(taken.greaterThan(0.5), () => {
     const far = min(length(v), 150).toVar(), dir = camera.mul(vec4(normalize(v), 0)).xyz.toVar(), jitter = interleavedGradientNoise(screenCoordinate).toVar(), last = float(0).toVar();
@@ -50,8 +50,8 @@ const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken } }) => Fn
       const end = far.mul(pow(float(i).add(1).div(steps), 1.5)).toVar(), p = eye.add(dir.mul(mix(last, end, jitter))).toVar();
       // Mist gathers low and drifts in banks. The sun reaches it only where nothing stands in between.
       const mist = exp(max(p.y, 0).mul(-0.075)).mul(smoothstep(0.38, 0.72, fbm(p.xz.mul(0.05).add(SHARED.uClouds.xy.mul(60)).add(p.y.mul(0.04)))).mul(1.5).add(0.25));
-      const s = view.mul(vec4(p, 1)).xyz.toVar(), inside = step(abs(s.xy.sub(0.5)), vec2(0.5)), reached = step(s.z.sub(0.0012), read(depth, s.xy).r);
-      lit.addAssign(mix(1, reached, inside.x.mul(inside.y)).mul(mist).mul(end.sub(last))); last.assign(end);
+      const seen = () => { const s = view.mul(vec4(p, 1)).xyz.toVar(), inside = step(abs(s.xy.sub(0.5)), vec2(0.5)), reached = step(s.z.sub(0.0012), read(depth, s.xy).r); return mix(1, reached, inside.x.mul(inside.y)); };
+      lit.addAssign((open ? open(p) : seen()).mul(mist).mul(end.sub(last))); last.assign(end);
     });
     lit.mulAssign(cloudShade(eye.add(dir.mul(far.mul(0.5)))));
   });
@@ -136,6 +136,9 @@ const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
   // Half a step of noise hides the bands of an 8-bit sky.
   return vec4(sRGBTransferOETF(g).add(interleavedGradientNoise(screenCoordinate).sub(0.5).div(255)), 1);
 })();
+
+/** The passes themselves, for a renderer that has pictures and shadows of its own. `sun` in MIST may then be { taken, reached }: a function that gives 1 where the sun reaches a place. */
+export const PASSES = { sightOf, AO, MIST, BLUR, LIGHT, FINAL };
 
 export const QUALITY = {
   low: { pixelRatio: 1, samples: 0, ao: 6, mirror: 0, mist: 0, bloom: false, blur: 0, shadow: 1024, lamps: 8 },

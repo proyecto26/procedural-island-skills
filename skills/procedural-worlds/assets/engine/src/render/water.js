@@ -133,7 +133,7 @@ function shadeWater({ sky: colours, uStrength, uAmbient }, behind, { shallow, de
   // Clouds in the mirror cost six more looks at textures, so only the better qualities have them.
   const sky = (behind?.mirror > 10 ? cloudy(colours, ray).color : air(colours, ray)).toVar(), body = vec3(0).toVar(), alpha = float(1).toVar();
   // The light that falls on the water, and on the foam that floats on it.
-  const open = (behind ? calm(sunlit(behind.sun, p)) : float(1)).mul(cloudShade(p)).toVar(), direct = uSunColor.mul(uStrength).mul(0.25).mul(open).toVar(), around = mix(uHorizon, uSkyTop, 0.5).mul(uAmbient).toVar();
+  const open = (behind ? (behind.sun.open ?? calm(sunlit(behind.sun, p))) : float(1)).mul(cloudShade(p)).toVar(), direct = uSunColor.mul(uStrength).mul(0.25).mul(open).toVar(), around = mix(uHorizon, uSkyTop, 0.5).mul(uAmbient).toVar();
   const tint = mix(shallow, deep, exp(depth.mul(-0.35).div(clear)).oneMinus()).mul(direct.mul(uSunDir.y.mul(0.6).add(0.4)).add(around.mul(0.85))).toVar();
   if (behind) {
     // On the edge of a triangle seen from the side, the place of a smoothed pixel can lie outside it, even behind the eye. Without the limit one such pixel would be infinitely bright.
@@ -162,14 +162,15 @@ const SWELL = [[0.5, 33, 0.15], [1.2, 20.5, 0.09], [-0.2, 12.4, 0.05], [2.1, 7.3
 /** What the sea hands from its corners to its pixels: the place, and the slope of the swell. */
 const place = varyingProperty('vec3', 'vSeaPlace'), lean = varyingProperty('vec2', 'vSeaLean');
 
-const seaVertex = (u) => Fn(() => {
+/** Where each corner of the sea lies in the world, with its swell. */
+const seaShape = (u) => Fn(() => {
   const p = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz.toVar(), below = groundAt(u, p.xz).toVar(), slope = vec2(0).toVar(), y = float(0).toVar();
   for (const { x, z, speed, height } of SWELL) { const a = p.x.mul(x).add(p.z.mul(z)).sub(SHARED.uTime.mul(speed)).toVar(); y.addAssign(sin(a).mul(height)); slope.addAssign(vec2(x, z).mul(cos(a).mul(height))); }
   // The swell dies out over the shallows, so it never climbs the beach, and far away, where the mesh is too coarse for it. Where a river runs in, the sea lies still just under its surface.
   const still = below.z.oneMinus().toVar(), open = smoothstep(0.4, 5, p.y.sub(below.x)).mul(smoothstep(120, 420, distance(p.xz, u.uCenter)).oneMinus()).mul(still).toVar();
   // At the shore the water breathes instead: after each wave its edge runs up the sand and drains back.
   p.y.addAssign(y.mul(open).add(sin(surf(p.xz).sub(0.2).mul(6.2832)).mul(0.055).mul(ebb(6, 0.5, abs(below.y))).mul(still)).sub(below.z.mul(0.03)));
-  lean.assign(slope.mul(open)); place.assign(p); return cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1)));
+  lean.assign(slope.mul(open)); place.assign(p); return p;
 })();
 
 /** Rings that run outwards from where a whale stirred the water, foam that dissolves, and the smooth water that the beat of its flukes leaves behind. Returns foam and smoothness, 0 to 1. */
@@ -308,7 +309,7 @@ export function createWater({ atmosphere, seaLevel = 0 }) {
     return { mesh: new THREE.Mesh(geometry, material), write: (behind) => { material.fragmentNode = fragment(u, behind, colours); material.needsUpdate = true; } };
   });
   const [sea, river] = parts.map(({ mesh }) => mesh), { full, simple } = sea.geometry.userData.ranges; let spray = null, known = null;
-  sea.material.vertexNode = seaVertex(u); for (const { write } of parts) write(null);
+  const surface = seaShape(u); sea.material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(surface, 1))); sea.userData.shape = surface; for (const { write } of parts) write(null);
   sea.name = 'sea'; river.name = 'river'; sea.position.y = seaLevel; sea.frustumCulled = false; river.renderOrder = 1; river.visible = false;
   // Nobody sees single waves from high above.
   sea.onBeforeRender = (_, scene, camera) => sea.geometry.setDrawRange(...(camera.matrixWorld.elements[13] - seaLevel > 36 * camera.projectionMatrix.elements[5] ? simple : full));
@@ -328,7 +329,7 @@ export function createWater({ atmosphere, seaLevel = 0 }) {
       sea.position.set(center.x, seaLevel, center.z);
       river.geometry = shape ?? empty; river.visible = Boolean(shape); if (shape) drawSimply(river, shape.userData.ranges, 30);
     },
-    /** Called by the pipeline: the scene without water, how many steps a reflection may take, and what the sun sees: { depth, view, taken }. */
+    /** Called by the pipeline: the scene without water, how many steps a reflection may take, and what the sun sees: { depth, view, taken }, or { open }, a node that is 1 in the sun and 0 in the shade. */
     setBehind(picture, mirror, sun) {
       if (known?.picture === picture && known.mirror === mirror && known.sun === sun) return;
       known = { picture, mirror, sun }; for (const { write } of parts) write(known);
