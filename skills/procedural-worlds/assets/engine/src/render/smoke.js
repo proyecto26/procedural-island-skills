@@ -26,7 +26,7 @@ export function createSmoke(places, atmosphere) {
     const corner = rotate(positionGeometry.xy, order.y.add(uTime.mul(0.12))).mul(t.mul(0.85).add(0.10));
     const v = cameraViewMatrix; return modelWorldMatrix.mul(vec4(to, 1)).xyz.add(vec3(v[0].x, v[1].x, v[2].x).mul(corner.x)).add(vec3(v[0].y, v[1].y, v[2].y).mul(corner.y));
   })();
-  material.userData.shape = facing; material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(facing, 1)));
+  material.userData.values = { uSunColor, uSkyTop, uStrength, uAmbient }; material.userData.shape = facing; material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(facing, 1)));
   material.fragmentNode = Fn(() => {
     const body = smoothstep(0.15, 1, length(at).add(fbm(at.mul(1.6).add(luck.mul(3)).add(uTime.mul(0.05))).sub(0.5).mul(1.5))).oneMinus(), a = body.mul(smoothstep(0, 0.08, age)).mul(pow(max(age.oneMinus(), 0), 1.6)).mul(0.42).toVar();
     Discard(a.lessThan(0.004));

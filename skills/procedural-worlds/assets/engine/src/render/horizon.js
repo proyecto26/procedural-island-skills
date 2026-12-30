@@ -33,7 +33,8 @@ export function disposeHorizon() { for (const g of shapes ?? []) g.dispose(); sh
 /** Distant ranges and small islands, so that a world has something behind it. Only scenery: nobody can get there. */
 export function createHorizon(atmosphere, seed = 1) {
   shapes ??= SHAPES.flatMap((s, i) => mountain(101 + i * 7, s));
-  const { uSunDir, uSunColor, uSkyTop, uGlow } = airUniforms(atmosphere), uStrength = shared(1), uAmbient = shared(1), material = Object.assign(new THREE.NodeMaterial(), { fog: false });
+  const sky = airUniforms(atmosphere), { uSunDir, uSunColor, uSkyTop, uGlow } = sky, uStrength = shared(1), uAmbient = shared(1), material = Object.assign(new THREE.NodeMaterial(), { fog: false });
+  material.userData.values = { ...sky, uStrength, uAmbient };
   // The copies differ in size, so the picture on them is laid out in metres, and their height tells which of them carry snow.
   const copy = referenceAttribute('instanceMatrix', 'mat4'), tall = varying(length(copy[1].xyz)), spot = varying(positionGeometry.xz.mul(length(copy[0].xyz)).mul(0.03));
   material.fragmentNode = Fn(() => {

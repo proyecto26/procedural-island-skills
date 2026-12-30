@@ -151,7 +151,10 @@ export function clock(seconds) {
   last = seconds; return seconds - began;
 }
 
-/** A value that shaders read and that stays the same while one picture is drawn. Set its `value`. */
+/**
+ * A value that shaders read and that stays the same while one picture is drawn. Set its `value`.
+ * A material has the values of its own in `userData.values`, by name, for a renderer that is not of three.js and has to hand them over itself.
+ */
 export const shared = (value) => uniform(value).setGroup(renderGroup);
 /**
  * What every material of a world reads each frame. uTime: seconds, from `clock`. uClouds x, y: how far the clouds have moved; z: how dark their shadow is.

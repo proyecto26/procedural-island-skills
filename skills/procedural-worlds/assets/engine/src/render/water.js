@@ -306,6 +306,7 @@ export function createWater({ atmosphere, seaLevel = 0 }) {
   // Fresh water is greener.
   const parts = [[createSeaGeometry(), seaFragment, '#3fb8b0', '#0b4f70'], [new THREE.BufferGeometry(), riverFragment, '#5f9a86', '#1f5a55']].map(([geometry, fragment, shallow, deep]) => {
     const material = new THREE.NodeMaterial(), colours = { shallow: shared(new THREE.Color(shallow)), deep: shared(new THREE.Color(deep)) }; Object.assign(material, { transparent: true, fog: false });
+    const { sky, ...own } = u; material.userData.values = { ...sky, ...own, uShallow: colours.shallow, uDeep: colours.deep };
     return { mesh: new THREE.Mesh(geometry, material), write: (behind) => { material.fragmentNode = fragment(u, behind, colours); material.needsUpdate = true; } };
   });
   const [sea, river] = parts.map(({ mesh }) => mesh), { full, simple } = sea.geometry.userData.ranges; let spray = null, known = null;
