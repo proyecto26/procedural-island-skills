@@ -1,6 +1,7 @@
 // A generated island as live objects of PixiJS 3D: its own meshes, batches, materials, lights, shadows and passes. The engine decides what is where and
 // what moves; this keeps the objects of PixiJS in step with it. Add your own to `view3d.root`.
 import { giveSmallBuffers } from './smallbuffers.js';
+import { SOFT, softenEdges } from './edges.js';
 import * as THREE from 'three/webgpu';
 import * as P3 from '@pixi/3d';
 import { BloomEffect } from '@pixi/3d/extras';
@@ -42,19 +43,23 @@ class OpenPass extends Pass3D { stage = 'afterOpaque'; build(graph, ctx) { graph
  * `app` is an Application of PixiJS that has been initialised, and `coder` comes from code.js or code-baked.js. `quality` is 'low', 'medium' or 'high'.
  * `camera` belongs to three.js, as the engine reads it: move it, call `update`, and that of PixiJS follows. One island at a time: the engine has one clock.
  */
+/** Renderers that show an island: two at once would share its passes and shadows. */
+const busy = new WeakSet();
 export function createIsland(app, { coder, atmosphere, quality = 'high', width, height, plain = false }) {
   const { renderer } = app, api = renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl', wgsl = api === 'webgpu', Q = QUALITY[quality], node = (v) => uniform(v), stage = (code) => ({ [wgsl ? 'gpu' : 'gl']: code });
   const camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500); if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
-  giveSmallBuffers(renderer);
+  if (busy.has(renderer)) throw new Error('This renderer already shows an island: dispose of it first.'); busy.add(renderer);
+  const smallBuffers = giveSmallBuffers(renderer), softEdges = softenEdges(renderer);
   const water = createWater({ atmosphere }), sky = createSky(atmosphere), surroundings = createSurroundings(atmosphere), used = { shapes: new Set(), materials: new Set(), pictures: new Set() };
 
   // Pictures.
   const pictures = new Map();
   function texture(map) {
     used.pictures.add(map); if (pictures.has(map)) return pictures.get(map);
-    // PixiJS keeps colours multiplied by their alpha. Leaves bring their own smaller versions: averaged ones would let the sun through far crowns and their shadows.
-    const { width: w, height: h, data } = map.image, half = data instanceof Uint16Array, ready = (from) => { if (half) return from; const to = from.slice(); for (let i = 0; i < to.length; i += 4) for (let c = 0; c < 3; c++) to[i + c] = to[i + c] * to[i + 3] / 255; return to; }, levels = map.mipmaps?.length > 1 && map.mipmaps.map((l) => ready(l.data));
-    const look = { width: w, height: h, format: half ? 'rgba16float' : 'rgba8unorm', alphaMode: half ? 'no-premultiply-alpha' : 'premultiplied-alpha', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: map.wrapS === THREE.RepeatWrapping ? 'repeat' : 'clamp-to-edge', maxAnisotropy: levels ? map.anisotropy : 8 };
+    // PixiJS keeps colours multiplied by their alpha. Leaves bring their own smaller versions: averaged ones would let the sun through far crowns and their shadows. Their colours stay as they are and the graphics card
+    // makes them linear before it blends texels, as in three.js; `leafTint` reads them.
+    const { width: w, height: h, data } = map.image, half = data instanceof Uint16Array, srgb = map.colorSpace === THREE.SRGBColorSpace && map.mipmaps?.length > 1, ready = (from) => { if (half || srgb) return from; const to = from.slice(); for (let i = 0; i < to.length; i += 4) for (let c = 0; c < 3; c++) to[i + c] = to[i + c] * to[i + 3] / 255; return to; }, levels = map.mipmaps?.length > 1 && map.mipmaps.map((l) => ready(l.data));
+    const look = { width: w, height: h, format: half ? 'rgba16float' : srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', alphaMode: half || srgb ? 'no-premultiply-alpha' : 'premultiplied-alpha', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: map.wrapS === THREE.RepeatWrapping ? 'repeat' : 'clamp-to-edge', maxAnisotropy: levels ? map.anisotropy : 8 };
     const made = new Texture({ source: levels ? new CompressedSource({ ...look, resource: levels }) : new BufferImageSource({ ...look, resource: ready(data), autoGenerateMipmaps: true }) });
     pictures.set(map, made); return made;
   }
@@ -98,10 +103,10 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
   }
 
   // Materials.
-  const { ROOM, sunBit, withClouds } = createShade(api, coder), LIVE = new Map(Object.entries({ uTime: 'uClock', uNight: 'uDark' }).map(([k, n]) => [SHARED[k], n])), VALUES = Object.fromEntries([...LIVE].map(([n, name]) => [name, () => n.value]));
+  const { ROOM, WHALE, sunBit, withClouds } = createShade(api, coder), LIVE = new Map(Object.entries({ uTime: 'uClock', uNight: 'uDark' }).map(([k, n]) => [SHARED[k], n])), VALUES = Object.fromEntries([...LIVE].map(([n, name]) => [name, () => n.value]));
   const surfaces = new Map(), bits = new Map(), bitOf = (bit) => { if (!bits.has(bit.name)) bits.set(bit.name, bit); return bits.get(bit.name); };
-  /** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. */
-  const idOf = (source, geometry, copies) => [[...new Set([source.key, source.name])].filter(Boolean).join('/'), copies ? 'copies' : 'one', ...Object.entries(geometry.attributes).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`).sort()].join('|');
+  /** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. The parts of houses do not read `uv`, which only some of their shapes have. */
+  const idOf = (source, geometry, copies) => [[...new Set([source.key, source.name])].filter(Boolean).join('/'), copies ? 'copies' : 'one', ...Object.entries(geometry.attributes).filter(([n]) => n !== 'uv' || !geometry.attributes.floorY).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`).sort()].join('|');
   /** The fields of a material that hold what the surface reads: their types. */
   const fieldsOf = (it) => Object.fromEntries([...it.used.map((n) => [n, 'f32']), ...Object.entries(it.fields).map(([n, { type }]) => [n, type])]);
   /** Remembers how to bring the values of a material up to date. Only what has changed is sent to the graphics card. */
@@ -123,9 +128,12 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
     const vertex = { [own.bends ? 'storeAccess' : 'beforeTransform']: code };
     return bitOf({ name: `${name}_shape`, level: 'shape', ...(it.early.length && { textures: lower(it.early) }), attributes, interStage: it.types, bindings, ...stage(wgsl ? { header: it.vertexHeader, vertex } : { vertex: { header: it.vertexHeader, ...vertex } }) });
   }
-  const FAR = { name: 'farAway', ...stage({ vertex: { afterTransform: wgsl ? 'clipPosition.z = clipPosition.w * 0.9999999;' : 'gl_Position.z = gl_Position.w * 0.9999998;' } }) };
+  const FAR = { name: 'farAway', ...stage({ vertex: { afterTransform: wgsl ? 'clipPosition.z = clipPosition.w * 0.9999999;' : 'gl_Position.z = gl_Position.w * 0.999999;' } }) };
+  // The edge of a leaf is a pixel wide and lies around an alpha of 0.42, as in three.js. In shadows it is cut there. The alpha is only how much of the pixel is covered, so the colour that PixiJS multiplies by it is divided first.
+  const leafCut = (name, code, more) => ({ name, requires: [P3.alphaMaskBit], ...stage({ fragment: { material: code, ...more } }) }), HARD = leafCut('leafHard', 'if ( baseTex.a <= 0.42 ) { discard; }');
+  const EDGE = leafCut('leafEdge', `/* ${SOFT} */ { ${wgsl ? 'let' : 'float'} wide = max( fwidth( baseTex.a ), 0.00001 ); alpha = smoothstep( 0.42 - wide * 0.5, 0.42 + wide * 0.5, baseTex.a ); if ( alpha <= 0.05 ) { discard; } }`, { end: 'finalColor = finalColor / alpha;' });
   /** PixiJS 3D throws shadows from front faces alone, so half of the leaves threw none. Here sheets do so from both sides and solid things from their backs, which keeps a lit face from shading itself. */
-  const castState = (culling) => Object.assign(new State(), { depthTest: true, blend: false, culling, cullMode: culling ? 'front' : 'none' }), CAST = { sheet: { shadow: { state: castState(false) } }, solid: { shadow: { state: castState(true) } } };
+  const castState = (culling) => Object.assign(new State(), { depthTest: true, blend: false, culling, cullMode: culling ? (wgsl ? 'front' : 'back') : 'none' }), CAST = { sheet: { shadow: { state: castState(false) } }, solid: { shadow: { state: castState(true) } } };
   function materialOf(source, geometry, { copies = false, instance, known, extraBits = [], set } = {}) {
     used.materials.add(source); if (surfaces.has(source)) return surfaces.get(source);
     const doubleSided = source.side !== THREE.FrontSide;
@@ -135,16 +143,16 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
     }
     const id = idOf(source, geometry, copies), name = `island_${id.replace(/\W/g, '_')}`, it = coder.surface(id, source, geometry, { live: LIVE, copies, known }, source.userData?.values);
     if (source.key === 'leaves') {
-      const wind = shapeBit(name, it, { material: fieldsOf(it), ...TINT }), leaf = bitOf({ name: 'leafTint', bindings: TINT, ...stage({ fragment: { material: `${face} albedo *= instance.tint.rgb; f90 = 0.1; specularNormal = normal;` } }) });
-      return kept(source, new Material3D({ baseColor: 0xffffff, roughness: 0.78, metallic: 0, vertexColors: true, doubleSided: true, passes: CAST.sheet, alphaMode: 'mask', alphaCutoff: 0.42, baseColorTexture: texture(source.map), textures: { ...maps(it), detail: texture(details().detail) }, extraBits: [...(wind ? [wind] : []), leaf, bitOf(sunBit(true, it.early.includes('Detail')))] }), withClouds(it));
+      const wind = shapeBit(name, it, { material: fieldsOf(it), ...TINT }), leaf = bitOf({ name: 'leafTint', bindings: TINT, ...stage({ fragment: { material: `${face} albedo = baseTex.rgb * ${wgsl ? 'input.' : ''}vColor.rgb * instance.tint.rgb; specularNormal = normal;` } }) });
+      return kept(source, new Material3D({ baseColor: 0xffffff, roughness: 0.78, metallic: 0, vertexColors: true, doubleSided: true, passes: { shadow: { ...CAST.sheet.shadow, extraBits: [HARD] } }, alphaMode: 'mask', alphaCutoff: 0, baseColorTexture: texture(source.map), textures: { ...maps(it), detail: texture(details().detail) }, extraBits: [...(wind ? [wind] : []), bitOf(EDGE), leaf, bitOf(sunBit(true, it.early.includes('Detail')))] }), withClouds(it));
     }
     let all = it; if (source.room) all = { ...all, fields: { ...all.fields, ...ROOM.of(source.room) } }; if (!source.fragmentNode) all = withClouds(all);
-    const extra = source.wet ? `emissive = OUTCOLOR; albedo = ${vec}( 0.0 ); fresnelF0 = ${vec}( 0.0 ); f90 = 0.0;` : source.fragmentNode || !source.look ? '' : `roughness = clamp( rough, 0.045, 1.0 ); f90 = clamp( 1.0 - roughness, 0.05, 1.0 ); fresnelF0 = mix( ${vec}( 0.04 ), albedo, metallic ); specularNormal = normal;${source.emissiveNode ? ' emissive += shine;' : ''}`;
+    const extra = source.wet ? `emissive = OUTCOLOR; albedo = ${vec}( 0.0 ); fresnelF0 = ${vec}( 0.0 ); f90 = 0.0;` : source.fragmentNode || !source.look ? '' : `roughness = min( max( rough, 0.045 ) + geometricRoughness, 1.0 ); fresnelF0 = mix( ${vec}( 0.04 ), albedo, metallic ); specularNormal = normal;${source.emissiveNode ? ' emissive += shine;' : ''}`;
     const bindings = { material: fieldsOf(it), ...(copies ? TINT : instance && { instance: Object.fromEntries(Object.keys(instance).map((n) => [n, 'vec4<f32>'])) }) }, shape = shapeBit(name, it, bindings, { instance, bends: source.bends }), needs = [...extraBits, ...(shape ? [shape] : [])];
     const look = bitOf({ name, ...(needs.length && { requires: needs }), bindings, textures: lower(it.pictures.filter((n) => !shape || !it.early.includes(n))), ...stage({ ...(wgsl ? { header: it.header } : {}), fragment: { ...(wgsl ? {} : { header: it.header }), material: (copies ? 'albedo *= instance.tint.rgb;\n' : '') + it.fragment.replace('EXTRA', extra), ...(source.wet && { lobePostLighting: 'finalColor = emissive;' }) } }) });
     const options = { baseColor: 0xffffff, vertexColors: Boolean(source.vertexColors), ...(source.transparent && { alphaMode: 'blend' }), doubleSided, ...(!source.transparent && !source.fragmentNode && { passes: CAST[doubleSided ? 'sheet' : 'solid'] }), textures: maps(it), extraBits: [...needs, look, ...(source.key === 'sky' ? [bitOf(FAR)] : [])], label: name, ...set };
     if (String(source.key).startsWith('cover')) options.extraBits.push(THIN); if (source.room) options.extraBits.push(ROOM.bit);
-    if (!source.fragmentNode) { options.extraBits.push(bitOf(sunBit(Boolean(source.light?.()?.through), it.pictures.includes('Detail')))); options.textures.detail ??= texture(details().detail); }
+    if (!source.fragmentNode) { options.extraBits.push(bitOf(sunBit(Boolean(source.light?.()?.through), it.pictures.includes('Detail')))); options.textures.detail ??= texture(details().detail); if (source.key === 'whale') options.extraBits.push(bitOf(WHALE)); }
     return kept(source, source.fragmentNode && !source.wet ? new FlatMaterial(options) : new Material3D({ ...options, roughness: source.roughness ?? 0.9, metallic: source.metalness ?? 0 }), all);
   }
 
@@ -293,7 +301,9 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
   function mark(o, visible, everything) { const is = everything || (visible && o.visible); if (is) all.add(o); for (const c of o.children) mark(c, is, everything); }
   const island = {
     api, view3d, camera, water, sky, sun, uniforms: { density, shafts, focus, blur, exposure }, quality: Q, stats,
-    get things() { return things; }, get counts() { return { shapes: shapes.size, materials: surfaces.size, pictures: pictures.size, things: things.length }; }, show, sweep,
+    get things() { return things; }, smallBuffers, softEdges,
+    /** Only for bake.mjs: has a surface translated that this world does not show. */
+    translate(source, geometry) { materialOf(source, geometry, { copies: true }); }, get counts() { return { shapes: shapes.size, materials: surfaces.size, pictures: pictures.size, things: things.length }; }, show, sweep,
     resize(w, h, ratio = 1) { width = w; height = h; view3d.width = w; view3d.height = h; texel.value.set(1 / (w * ratio), 1 / (h * ratio)); aoTexel.value.set(2 / (w * ratio), 2 / (h * ratio)); camera.aspect = w / h; camera.updateProjectionMatrix(); },
     /**
      * Brings everything to a moment, in seconds. `target` is what the camera looks at and `reach` how many metres around it have sharp shadows. `everything` shows also
@@ -314,7 +324,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
       // What swims about is left out of the picture that the sun has of the whole island: that one is only taken now and then.
       snap = false;
     },
-    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); sweep(); water.dispose(); sky.dispose(); },
+    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); sweep(); water.dispose(); sky.dispose(); busy.delete(renderer); },
   };
   island.resize(width, height); return island;
 }

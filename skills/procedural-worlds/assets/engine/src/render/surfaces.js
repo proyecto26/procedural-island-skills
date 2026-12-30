@@ -158,6 +158,8 @@ const DETAIL = {
   fire({ shine, p }) { shine.assign(mix(vec3(1, 0.18, 0.02), vec3(1, 0.72, 0.22), fbm(vec2(p.x.mul(9), p.y.mul(5).sub(SHARED.uTime.mul(3.15))))).mul(SHARED.uNight.mul(2.2).add(1.4))); },
   leaf({ c, uv, rnd }) { c.mulAssign(rnd.mul(0.56).add(0.72).mul(fbm(uv.mul(9)).mul(0.4).add(0.8))); },
 };
+/** The names that `surface` knows. */
+export const SURFACES = Object.keys(DETAIL);
 const LOOK = {
   metal: { metalness: 0.75, roughness: 0.5 },
   glass: { metalness: 0, roughness: 0.06 },

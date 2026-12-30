@@ -4,7 +4,7 @@ const WORLDS = ['village', 'town', 'alpine', 'volcanic'], plain = (v) => JSON.st
 const jobs = ['webgpu', 'webgl'].flatMap((api) => WORLDS.flatMap((world) => ['low', 'medium', 'high'].map((quality) => ({ api, world, quality })))), b = await open();
 const one = async (job) => {
   const p = await b.newPage(), said = []; let broken; const stop = new Promise((r) => { broken = r; }); p.on('pageerror', (e) => { said.push(e.message); broken(); }); p.on('console', (m) => /uniform\?|FAIL|pass uniform/.test(m.text()) && said.push(m.text()));
-  await p.goto(`http://localhost:5694/index.html?bake=1&quick=1&hour=22&wind=3&api=${job.api}&world=${job.world}&quality=${job.quality}`, { waitUntil: 'commit' }); await Promise.race([stop, p.waitForFunction(() => window.DONE, null, { timeout: 85000 }).catch(() => said.push('not done'))]);
+  await p.goto(`http://localhost:5694/index.html?bake=1&quick=1&hour=22&wind=3&api=${job.api}&world=${job.world}&quality=${job.quality}${job.world === 'village' && job.quality === 'high' ? '&all=1' : ''}`, { waitUntil: 'commit' }); await Promise.race([stop, p.waitForFunction(() => window.DONE, null, { timeout: 85000 }).catch(() => said.push('not done'))]);
   Object.assign(job, await p.evaluate(() => ({ codes: window.CODES, clashes: window.CLASHES }))); for (const t of [...said, ...job.clashes.map((c) => `two codes for ${c}`)]) { bad++; console.log(job.api, job.world, job.quality, t.slice(0, 300)); } await p.close();
 };
 const queue = [...jobs]; await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await one(queue.shift()); })); await b.close();

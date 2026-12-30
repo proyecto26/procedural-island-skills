@@ -6,6 +6,7 @@ import { generateWorld } from '@engine/world/generate.js';
 import { buildWorld } from '@engine/world/build.js';
 import { createAtmosphere } from '@engine/render/sky.js';
 import { createCode } from './code.js';
+import { roomLight, surface, SURFACES } from '@engine/render/surfaces.js';
 import { createIsland } from './island.js';
 import { createThree } from './reference.js';
 import { stand } from './spots.js';
@@ -17,16 +18,32 @@ const api = app.renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl'; if (
 const atmosphere = createAtmosphere({ hour: number('hour', 15.5) }), world = generateWorld(text('world', 'village'), number('seed', 26)), view = buildWorld(world, { atmosphere });
 // Three.js, for a picture to compare with and for the code. In the page with PixiJS only both are missing.
 const three = await createThree(api, [W, H]), coder = await createCode(api, three?.renderer, params.has('check'));
-const island = createIsland(app, { coder, atmosphere, quality, width: W, height: H }), { camera } = island, spot = stand(text('at', 'street'), { world, view, atmosphere }), { seconds } = spot;
+const island = createIsland(app, { coder, atmosphere, quality, width: W, height: H }), { camera } = island, spot = stand(text('at', 'street'), { world, view, atmosphere }), seconds = (spot.seconds += number('t', 0));
 if (params.has('reach')) spot.reach = number('reach'); if (params.has('wind')) view.wind = number('wind');
 camera.position.copy(spot.position); camera.lookAt(spot.target); camera.updateMatrixWorld();
-for (let i = 0; i < 2; i++) view.update(seconds, camera, { low: 0.35, medium: 0.7, high: 1 }[quality]);
+const GRASS = { low: 0.35, medium: 0.7, high: 1 }[quality], lead = number('lead', 0);
+// With `door` somebody stands at the first door from the beginning of `lead` on, so it is caught while it opens.
+if (params.has('door')) { const { at } = view.rooms[0].door; view.visitors = [new THREE.Vector3(at.x, at.y, at.z)]; }
+/** The moments up to the one of the picture, a thirtieth of a second apart. Each engine goes through them in a page of its own. */
+function replay(each) { const n = Math.round(lead * 30); for (let i = 0; i < n; i++) each(seconds - (n - i) / 30); }
+if (three || !lead) { replay((s) => view.update(s, camera, GRASS)); for (let i = 0; i < 2; i++) view.update(seconds, camera, GRASS); }
 Object.assign(window, { THREE, P3, APP: app, V: { world, view, camera, atmosphere, island, spot } });
 
 if (three && !params.has('quick')) await three.reference({ atmosphere, view, world, camera, quality, ...spot });
+if (three && params.get('only') === 'three') { window.DONE = true; throw new Error('three.js only: the end'); }
 window.THREEJS = three; window.REF = () => three.reference({ atmosphere, view, world, camera, quality, ...spot });
 log('ready for PixiJS', Math.round(performance.now()), 'ms');
-const { copies, batches } = island.show(world, view); island.update(seconds, { ...spot, passed: 60, everything: params.has('bake') });
+const { copies, batches } = island.show(world, view); if (/frozen|spray/.test(params.get('fault'))) { island.update(seconds - lead, { ...spot, passed: 60 }); for (const t of island.things) if (params.get('fault') === 'spray' ? t.o.name === 'spray' : t.o.isSkinnedMesh) t.sync = () => {}; }
+if (lead && !three) replay((s) => { island.update(s, { ...spot, passed: 1 / 30 }); app.render(); }); island.update(seconds, { ...spot, passed: 60, everything: params.has('bake') });
+// The picture of the whole island for the haze is taken without the whale, so its own shadow comes with the next one.
+if (!params.has('bake')) { app.render(); island.update(seconds, { ...spot, passed: 60 }); }
+// Another seed may need a surface that this world does without, so all of them are translated, for the street and for rooms.
+if (params.has('all')) { const shape = island.things.find(({ o }) => /^box\|/.test(o.name)).o.geometry, room = roomLight(); for (const name of SURFACES) for (const light of [undefined, room]) island.translate(surface(name, false, light), shape); }
+if (params.has('scan')) {
+  // Other seeds, one after the other, as somebody who presses "Next" has it.
+  const from = number('seed', 26), n = number('scan', 20); for (let i = 1; i <= n; i++) { const next = generateWorld(text('world', 'village'), from + i * 37), shown = buildWorld(next, { atmosphere }); shown.wind = 3; try { island.show(next, shown); island.update(seconds + i, { ...spot, passed: 60, everything: true }); } catch (e) { throw new Error(`seed ${next.seed}: ${e.message}`); } island.sweep(); shown.dispose(); if (i % 4 === 0) await pause(); }
+  log(`${n} seeds shown`); window.DONE = true; throw new Error('three.js only: the end');
+}
 log(`${island.things.length} things, ${copies} copies in ${batches} batches, ${JSON.stringify(island.counts)}`);
 
 if (params.has('run')) {
@@ -42,7 +59,7 @@ if (fault) {
   const { root } = island.view3d, hide = (test) => { for (const t of island.things) if (test(t.o)) { t.sync(false); t.sync = () => {}; } };
   if (fault === 'shadows') island.sun.castShadow = false; if (fault === 'whale') hide((o) => o.isSkinnedMesh); if (fault === 'leaves') hide((o) => /lea|foliage|crown/i.test(`${o.name} ${o.material.name} ${o.material.key ?? ''}`));
   if (fault === 'haze') island.uniforms.density.value = 0; if (fault === 'hour') { atmosphere.setHour(atmosphere.hour + 1.5); island.update(seconds, { ...spot, passed: 60 }); } if (fault === 'lamps') { view.lights.length = 0; island.update(seconds, { ...spot, passed: 60 }); }
-  if (fault === 'late') island.update(seconds + 3, { ...spot, passed: 60 }); if (!['shadows', 'whale', 'leaves', 'haze', 'hour', 'lamps', 'late'].includes(fault)) throw new Error(`no fault ${fault}`);
+  if (fault === 'beams') { const [, wide] = island.view3d.root.children.filter((c) => c.shadow && c.castShadow); wide.castShadow = false; } if (fault === 'thing') hide((o) => /^(bud|leaf)\|leaf/.test(o.name)); if (fault === 'late') island.update(seconds + 3, { ...spot, passed: 60 }); if (!['shadows', 'whale', 'leaves', 'haze', 'hour', 'lamps', 'late', 'thing', 'beams', 'frozen', 'spray'].includes(fault)) throw new Error(`no fault ${fault}`);
 }
 
 if (params.has('guest')) {
