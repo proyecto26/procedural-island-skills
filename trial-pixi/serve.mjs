@@ -17,4 +17,4 @@ createServer(async (q, r) => {
     }
     const body = await readFile(`${import.meta.dirname}/out${p.replaceAll('..', '')}`); end(200, TYPES[p.split('.').pop()] ?? 'application/octet-stream', body);
   } catch { end(404); }
-}).listen(5694, '127.0.0.1');
+}).listen(Number(process.env.PORT ?? 5694), '127.0.0.1');
