@@ -1,10 +1,20 @@
-// Serves out/ on port 5694. A page on a tablet or phone tells what it measured with POST /report?name=…, which is kept in out/reports/.
+// Serves out/ on port 5694. A page on a tablet or phone tells what it measured with POST /report?name=…, which is kept in reports/ and never served.
+// Behind a tunnel, give its host: TRIAL_HOST=name.example.com node serve.mjs
 import { createServer } from 'node:http'; import { mkdir, readFile, writeFile } from 'node:fs/promises';
-const kept = `${import.meta.dirname}/out/reports`; await mkdir(kept, { recursive: true });
+const kept = `${import.meta.dirname}/reports`, tunnel = process.env.TRIAL_HOST; await mkdir(kept, { recursive: true });
+// The names this server answers to, and the one origin that may report under each: other sites open in the same browser may do neither.
+const ORIGINS = new Map([['localhost:5694', 'http://localhost:5694'], ['127.0.0.1:5694', 'http://127.0.0.1:5694'], ...(tunnel ? [[tunnel, `https://${tunnel}`]] : [])]);
+const TYPES = { js: 'text/javascript', html: 'text/html', json: 'application/json', png: 'image/png', jpg: 'image/jpeg' };
 createServer(async (q, r) => {
+  const end = (code, type, body) => { r.writeHead(code, { 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', ...(type && { 'content-type': type }) }); r.end(body); };
   try {
+    const origin = ORIGINS.get(q.headers.host); if (!origin) return end(403);
     const { pathname: p, searchParams } = new URL(q.url, 'http://x');
-    if (q.method === 'POST' && p === '/report') { const parts = []; let size = 0; for await (const c of q) { size += c.length; if (size > 4e6) throw new Error('too large'); parts.push(c); } await writeFile(`${kept}/${(searchParams.get('name') ?? 'report').replace(/[^\w.-]/g, '_').slice(0, 60)}`, Buffer.concat(parts)); r.writeHead(204); r.end(); return; }
-    const body = await readFile(`${import.meta.dirname}/out${p.replaceAll('..', '')}`); r.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : 'text/html', 'cache-control': 'no-store' }); r.end(body);
-  } catch { r.writeHead(404); r.end(); }
+    if (q.method === 'POST') {
+      const name = searchParams.get('name') ?? ''; if (p !== '/report' || q.headers.origin !== origin || !/^[\w-]{1,50}\.(json|jpg)$/.test(name)) return end(403);
+      const parts = []; let size = 0; for await (const c of q) { size += c.length; if (size > 4e6) return end(413); parts.push(c); }
+      await writeFile(`${kept}/${name}`, Buffer.concat(parts)); return end(204);
+    }
+    const body = await readFile(`${import.meta.dirname}/out${p.replaceAll('..', '')}`); end(200, TYPES[p.split('.').pop()] ?? 'application/octet-stream', body);
+  } catch { end(404); }
 }).listen(5694, '127.0.0.1');
