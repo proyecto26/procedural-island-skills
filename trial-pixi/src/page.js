@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import * as P3 from '@pixi/3d';
 import * as X3 from '@pixi/3d/extras';
-import { Application, Buffer, UniformGroup, BufferUsage, BufferImageSource, CubeTexture, Texture } from 'pixi.js';
+import { Application, Buffer, RendererType, UniformGroup, BufferUsage, BufferImageSource, CubeTexture, Texture } from 'pixi.js';
 import { generateWorld } from '@engine/world/generate.js';
 import { buildWorld } from '@engine/world/build.js';
 import { lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
@@ -19,7 +19,10 @@ window.THREE = THREE; window.P3 = P3;
 // On a tablet or phone nobody reads the console: with `tell`, the page sends what it logs to the server, and then goes on to the next query of `chain`.
 const telling = new URLSearchParams(location.search).get('tell'), tell = (extra = {}) => telling && fetch(`/report?name=${telling}.json`, { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, gpu: Boolean(navigator.gpu), screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}`, log: window.LOG ?? [], ...extra }) }).catch(() => {});
 if (telling) { setInterval(tell, 2500); addEventListener('error', (e) => { (window.LOG ??= []).push(`ERROR ${e.message}`); tell(); }); addEventListener('unhandledrejection', (e) => { (window.LOG ??= []).push(`REJECTED ${e.reason?.stack ?? e.reason}`.slice(0, 900)); tell(); }); }
-const params = new URLSearchParams(location.search), api = params.get('api') ?? 'webgpu', W = 1200, H = 720, log = (...a) => { (window.LOG ??= []).push(a.join(' ')); console.log(...a); };
+const params = new URLSearchParams(location.search), W = 1200, H = 720, log = (...a) => { (window.LOG ??= []).push(a.join(' ')); console.log(...a); };
+// PixiJS takes WebGL 2 by itself where WebGPU is missing or not complete, as on many phones. From here on `api` is what it could open.
+const app = new Application(); await app.init({ width: W, height: H, preference: params.get('api') ?? 'webgpu', antialias: !params.has('noaa'), backgroundColor: 0x88aacc, preserveDrawingBuffer: true }); app.canvas.id = 'pixi'; document.body.append(app.canvas); app.ticker.stop();
+const api = app.renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl';
 const atmosphere = createAtmosphere({ hour: Number(params.get('hour') ?? 15.5) }), world = generateWorld(params.get('world') ?? 'village', Number(params.get('seed') ?? 26));
 // Three.js, for a picture to compare with and for the code. In the page with PixiJS only both are missing.
 const three = await createThree(api), renderer = three?.renderer, CODER = await createCode(api, renderer);
@@ -35,7 +38,6 @@ if (three && !params.has('quick')) await three.reference({ atmosphere, view, wor
 log('ready for PixiJS', Math.round(performance.now()), 'ms');
 
 // 2. The same island in objects of PixiJS 3D.
-const app = new Application(); await app.init({ width: W, height: H, preference: api, antialias: !params.has('noaa'), backgroundColor: 0x88aacc, preserveDrawingBuffer: true }); app.canvas.id = 'pixi'; document.body.append(app.canvas); app.ticker.stop();
 const { Material3D, FlatMaterial, Geometry3D, Mesh3D, BatchedMesh3D, View3D, DirectionalLight, RenderPassBit, Matrix4, Box, Vector3 } = P3;
 const { ShadedRenderPass, Pass3D } = P3;
 const texture = (map) => map.isPixi ??= (() => { let { data } = map.image; const { width, height } = map.image, half = data instanceof Uint16Array; if (!half) { data = data.slice(); for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) data[i + c] = data[i + c] * data[i + 3] / 255; } return new Texture({ source: new BufferImageSource({ resource: data, width, height, format: half ? 'rgba16float' : map.colorSpace === THREE.SRGBColorSpace ? 'rgba8unorm' : 'rgba8unorm', alphaMode: half ? 'no-premultiply-alpha' : 'premultiplied-alpha', autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear', addressMode: map.wrapS === THREE.RepeatWrapping ? 'repeat' : 'clamp-to-edge', maxAnisotropy: 8 }) }); })();
@@ -101,7 +103,8 @@ const ROOM = (() => {
   const word = (text) => { for (const n of Object.keys(fields).map((f) => f.split('_')[0])) text = text.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), `R_${n}`); return text; };
   for (const part of Object.values(parts)) for (const [n, { type, size, node }] of Object.entries(part.fields)) {
     if (seen.has(n)) continue; seen.add(n); const k = key(node), t = wgsl ? type : { f32: 'float', 'vec4<f32>': 'vec4' }[type];
-    if (size) { const names = Array.from({ length: size }, (_, i) => { fields[`${n}_${i}`] = { type: 'vec4<f32>', k, i }; return `material.${n}_${i}`; }); globals.push(wgsl ? `var<private> R_${n} : array<vec4<f32>, ${size}>;` : `vec4 R_${n}[${size}];`); fill.push(`R_${n} = ${wgsl ? `array<vec4<f32>, ${size}>` : `vec4[${size}]`}( ${names} );`); }
+    if (size) { const names = Array.from({ length: size }, (_, i) => { fields[`${n}_${i}`] = { type: 'vec4<f32>', k, i }; return `material.${n}_${i}`; }); globals.push(wgsl ? `var<private> R_${n} : array<vec4<f32>, ${size}>;` : `vec4 R_${n}[${size}];`); // One by one: the compiler of some phones takes no list of vectors at once.
+      fill.push(wgsl ? `R_${n} = array<vec4<f32>, ${size}>( ${names} );` : names.map((v, i) => `R_${n}[${i}] = ${v};`).join(' ')); }
     else { fields[n] = { type, k, node }; globals.push(wgsl ? `var<private> R_${n} : ${t};` : `${t} R_${n};`); fill.push(`R_${n} = material.${n};`); }
   }
   for (const part of Object.values(parts)) for (const f of part.code.split(/\n(?=(?:fn|float|vec[234]) \w+ ?\()/)) { const name = f.match(/^(?:fn|float|vec[234]) (\w+)/)?.[1]; if (name && !seen.has(name)) { seen.add(name); codes.push(f); } }
@@ -163,11 +166,16 @@ async function puffs(o) {
   Object.assign(geometry, { bounds3D: new Box(new Vector3(-1e3, -1e3, -1e3), new Vector3(1e3, 1e3, 1e3)) }); view3d.root.addChild(new Mesh3D({ geometry, material, castShadow: false })); counts.batches++;
 }
 const FORMAT = { 1: 'float32', 2: 'float32x2', 3: 'float32x3', 4: 'float32x4' }, WORDS = { position: 'aPosition', normal: 'aNormal', uv: 'aUV', bevel: 'aBevel', path: 'aPath', stream: 'aStream', color: 'aColor', paint: 'aPaint' }, buffers = new Map(), shapesOf = new Map();
+// PixiJS 3D keeps all shapes whose corners carry the same numbers in one buffer. With WebGL some phones, such as those with a Mali chip, set aside
+// room for that whole buffer for every copy: grass, with 60 000 of them, shared one with the rocks, took 4.7 GB, and Android closed Chrome.
+// With a number more, which nobody reads, shapes with few corners, which have the most copies, get small buffers of their own.
+const FEW = Number(params.get('few') ?? 200);
 function nativeGeometry(g, range) {
   const key = `${g.uuid}:${range}`; if (shapesOf.has(key)) return shapesOf.get(key);
   // Only the corners that this part of the index needs.
   const index = g.index ? g.index.array.slice(range[0], range[0] + range[1]) : Uint32Array.from({ length: range[1] }, (_, i) => i + range[0]), to = new Map(), own = new Uint32Array(index.length); index.forEach((v, i) => { if (!to.has(v)) to.set(v, to.size); own[i] = to.get(v); });
   const attributes = {}; for (const [name, a] of Object.entries(g.attributes)) { if (a.isInstancedBufferAttribute || a.itemSize > 4) continue; const word = WORDS[name] ?? attributeName(name); const k = a.itemSize, wide = name === 'color' ? 4 : k, data = new Float32Array(to.size * wide); for (const [v, n] of to) for (let c = 0; c < wide; c++) data[n * wide + c] = c < k ? a.array[v * k + c] : 1; attributes[word] = ({ buffer: new Buffer({ data, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }), format: FORMAT[wide], stride: wide * 4, offset: 0 }); }
+  if (to.size < FEW) attributes.aFew = { buffer: new Buffer({ data: new Float32Array(to.size), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }), format: 'float32', stride: 4, offset: 0 };
   const box = new THREE.Box3().setFromArray(attributes.aPosition.buffer.data).expandByScalar(0.3), made = new Geometry3D({ attributes, indices: own, bounds3D: new Box(new Vector3(...box.min), new Vector3(...box.max)) }); shapesOf.set(key, made); return made;
 }
 const reach = Number(params.get('reach') ?? 60), only = params.get('only')?.split(','), counts = { batches: 0, copies: 0, skipped: {} }, m = new Matrix4();
@@ -186,7 +194,7 @@ for (const o of meshes) {
     const t0 = performance.now();
     const material = await nativeMaterial(source, o.geometry, Boolean(o.isInstancedMesh)), { start, count } = o.geometry.drawRange, whole = (o.geometry.index ?? o.geometry.attributes.position).count, geometry = nativeGeometry(o.geometry, [start, Math.min(count, whole - start)]); counts.making = (counts.making ?? 0) + performance.now() - t0; counts.materials = surfaces.size;
     { const tris = (o.geometry.index ?? o.geometry.attributes.position).count / 3 * (o.isInstancedMesh ? o.count : 1), k = `${o.castShadow ? 'cast' : 'plain'}:${String(kind).split(':')[0]}:${String(kind).split(':')[1] ?? o.name}`; (counts.tris ??= {})[k] = Math.round(((counts.tris[k] ?? 0) + tris) / 100) * 100; }
-    if (o.isInstancedMesh) { together.push({ o, source, geometry, material }); counts.copies += o.count;
+    if (o.isInstancedMesh) { if (/^cover/.test(kind) && params.has('part')) o.count = Math.ceil(o.count * Number(params.get('part'))); together.push({ o, source, geometry, material }); counts.copies += o.count;
     } else { view3d.root.addChild(new Mesh3D({ geometry, material, castShadow: o.castShadow, receiveShadow: true })); counts.batches++; }
   } catch (e) { log('FAIL', o.name, kind, e.message); }
 }

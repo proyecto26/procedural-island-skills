@@ -1,0 +1,7 @@
+// ranges.mjs "query"…: for the draws with most copies, how far into the shared buffer of corners their numbers reach.
+import { chromium } from 'playwright-core';
+for (const query of process.argv.slice(2)) {
+  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--use-angle=metal'] }), p = await b.newPage();
+  await p.goto(`http://localhost:5694/pixi.html?${query}`); await p.waitForFunction(() => window.DONE, null, { timeout: 90000 });
+  console.log(query, await p.evaluate(() => { const P = WebGL2RenderingContext.prototype, f = P.drawElementsInstanced, all = []; P.drawElementsInstanced = function (m, n, t, at, c) { const size = this.getBufferParameter(this.ELEMENT_ARRAY_BUFFER, this.BUFFER_SIZE), A = t === this.UNSIGNED_INT ? Uint32Array : Uint16Array, a = new A(n); this.getBufferSubData(this.ELEMENT_ARRAY_BUFFER, at, a); let lo = Infinity, hi = 0; for (const v of a) { if (v < lo) lo = v; if (v > hi) hi = v; } all.push([c, lo, hi]); return f.call(this, m, n, t, at, c); }; APP.render(); P.drawElementsInstanced = f; all.sort((x, y) => y[0] - x[0]); return `corners × copies if counted from 0: ${(all.reduce((s, [c, , hi]) => s + c * hi, 0) / 1e6).toFixed(0)} M, if from the first: ${(all.reduce((s, [c, lo, hi]) => s + c * (hi - lo + 1), 0) / 1e6).toFixed(1)} M; most copies: ${all.slice(0, 6).map((r) => r.join('/')).join('  ')}`; })); await b.close();
+}
