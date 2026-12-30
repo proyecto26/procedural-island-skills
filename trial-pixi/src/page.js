@@ -14,6 +14,9 @@ import { Fn, max, pow, property, texture3D, uniform, uniformArray, vec2, vec3, v
 import { extractPass, IslandPass, stand } from './passes.js';
 import { attributeName, extract } from './extract.js';
 window.THREE = THREE; window.P3 = P3;
+// On a tablet or phone nobody reads the console: with `tell`, the page sends what it logs to the server, and then goes on to the next query of `chain`.
+const telling = new URLSearchParams(location.search).get('tell'), tell = (extra = {}) => telling && fetch(`/report?name=${telling}.json`, { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, gpu: Boolean(navigator.gpu), screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}`, log: window.LOG ?? [], ...extra }) }).catch(() => {});
+if (telling) { setInterval(tell, 2500); addEventListener('error', (e) => { (window.LOG ??= []).push(`ERROR ${e.message}`); tell(); }); addEventListener('unhandledrejection', (e) => { (window.LOG ??= []).push(`REJECTED ${e.reason?.stack ?? e.reason}`.slice(0, 900)); tell(); }); }
 const params = new URLSearchParams(location.search), api = params.get('api') ?? 'webgpu', W = 1200, H = 720, log = (...a) => { (window.LOG ??= []).push(a.join(' ')); console.log(...a); };
 const atmosphere = createAtmosphere({ hour: Number(params.get('hour') ?? 15.5) }), world = generateWorld('village', 26), renderer = await createRenderer({ prefer: api, antialias: true });
 renderer.shadowMap.enabled = true; const canvas3 = renderer.domElement; canvas3.id = 'three'; document.body.append(canvas3);
@@ -251,4 +254,5 @@ if (params.has('guest')) {
 }
 try { for (let i = 0; i < 4; i++) { const t0 = performance.now(); app.render(); log('frame', i, Math.round(performance.now() - t0), 'ms'); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { log('RENDER', e.stack.slice(0, 1500)); }
 if (params.has('fps')) { const n = 240, times = []; let last = performance.now(); for (let i = 0; i < n; i++) { if (!params.has('still')) for (const f of fresh) f(); app.render(); await new Promise(requestAnimationFrame); const now = performance.now(); times.push(now - last); last = now; } const late = times.slice(120).sort((a, b) => a - b); log('frames: first second', times.slice(0, 60).reduce((a, b) => a + b, 0).toFixed(0), 'ms; later median', late[60].toFixed(1), 'ms, 95%', late[114].toFixed(1), 'ms, worst', late[119].toFixed(1), 'ms; slow at', times.map((t, k) => (t > 40 ? `${k}:${t.toFixed(0)}` : '')).filter(Boolean).join(' ')); }
-window.APP = app; window.view3d = view3d; window.DONE = true; log('pixi done', Math.round(performance.now()), 'ms');
+window.APP = app; window.view3d = view3d; window.DONE = true;
+if (telling) { await tell({ done: true }); const shot = await new Promise((r) => app.canvas.toBlob(r, 'image/jpeg', 0.85)); if (shot) await fetch(`/report?name=${telling}.jpg`, { method: 'POST', body: shot }).catch(() => {}); const [next, ...rest] = (params.get('chain') ?? '').split(';').filter(Boolean); if (next) setTimeout(() => location.replace(`?${next}${rest.length ? `&chain=${encodeURIComponent(rest.join(';'))}` : ''}`), 1500); } log('pixi done', Math.round(performance.now()), 'ms');
