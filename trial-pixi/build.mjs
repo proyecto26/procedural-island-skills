@@ -1,6 +1,6 @@
 // Two pages from the same source: out/page.js draws with three.js too, translates the code and compares; out/pixi.js has PixiJS only and reads
 // the code that bake.mjs wrote. There nothing of three.js is left but its shapes and its arithmetic.
-import { build } from 'esbuild'; import { copyFile } from 'node:fs/promises';
+import { build } from 'esbuild'; import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 const here = import.meta.dirname, engine = new URL('../skills/procedural-worlds/assets/engine/src', import.meta.url).pathname, core = `${here}/node_modules/three/build/three.core.js`;
 const find = (b) => b.onResolve({ filter: /^@engine\// }, ({ path }) => ({ path: path.replace('@engine', engine) }));
 const both = { bundle: true, format: 'esm', sourcemap: false, logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] };
@@ -23,6 +23,14 @@ export class PhysicalLightingModel {}\n${GPU.filter((n) => !['NodeMaterial', 'Me
 } };
 const pages = process.argv[2] === 'sole' ? [] : [build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/page.js`, plugins: [one] })];
 const alone = (from, to) => build({ ...both, entryPoints: [`${here}/src/${from}.js`], outfile: `${here}/out/${to}.js`, plugins: [sole], minify: true, metafile: true });
+// The package for games: PixiJS stays outside, as the game brings it.
+if (process.argv[2] === 'package') {
+  const to = `${here}/out/package`; await mkdir(to, { recursive: true }); const { metafile } = await build({ ...both, entryPoints: [`${here}/src/pixi.js`], outfile: `${to}/pixi.js`, plugins: [sole], external: ['pixi.js', '@pixi/3d', '@pixi/3d/extras'], minify: true, metafile: true });
+  const files = Object.keys(metafile.inputs), wrong = files.filter((n) => /three\.(webgpu|tsl|module)|three\/src|node_modules\/(pixi\.js|@pixi)/.test(n)); if (wrong.length) throw new Error(`does not belong in the package: ${wrong}`);
+  const { dependencies: d } = JSON.parse(await readFile(`${here}/package.json`)); for (const api of ['webgpu', 'webgl']) await copyFile(`${here}/out/code-${api}.json`, `${to}/code-${api}.json`); await copyFile(`${here}/../LICENSE`, `${to}/LICENSE`);
+  await writeFile(`${to}/package.json`, `${JSON.stringify({ name: 'procedural-islands-pixi', version: '0.0.0', private: true, license: 'MIT', type: 'module', exports: { '.': './pixi.js', './code-webgpu.json': './code-webgpu.json', './code-webgl.json': './code-webgl.json' }, files: ['pixi.js', 'code-webgpu.json', 'code-webgl.json'], peerDependencies: { '@pixi/3d': d['@pixi/3d'], 'pixi.js': d['pixi.js'] } }, null, 2)}\n`);
+  console.log('package', Object.values(metafile.outputs)[0].bytes, 'bytes from', files.length, 'files'); process.exit(0);
+}
 const [{ metafile }] = await Promise.all([alone('app', 'app'), alone('page', 'pixi'), ...pages]);
 for (const [from, to] of [['watch', 'pixi'], ['index', 'index'], ['app', 'app']]) await copyFile(`${here}/src/${from}.html`, `${here}/out/${to}.html`);
 const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('app.js', JSON.stringify(by));
