@@ -9,6 +9,7 @@ import { createPipeline, lampsInSight, PASSES, QUALITY } from '@engine/render/pi
 import { airUniforms, createAtmosphere, createEnvironment, createSky } from '@engine/render/sky.js';
 import { createWater } from '@engine/render/water.js';
 import { cloudShade, details, SHARED } from '@engine/render/detail.js';
+import { roomLight, roomShade } from '@engine/render/surfaces.js';
 import { Fn, max, pow, property, texture3D, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { extractPass, IslandPass, stand } from './passes.js';
 import { attributeName, extract } from './extract.js';
@@ -17,9 +18,9 @@ const params = new URLSearchParams(location.search), api = params.get('api') ?? 
 const atmosphere = createAtmosphere({ hour: Number(params.get('hour') ?? 15.5) }), world = generateWorld('village', 26), renderer = await createRenderer({ prefer: api, antialias: true });
 renderer.shadowMap.enabled = true; const canvas3 = renderer.domElement; canvas3.id = 'three'; document.body.append(canvas3);
 const view = buildWorld(world, { atmosphere }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, W / H, 0.3, 5500), time = 12;
-const SPOTS = { street: () => { const h = world.buildings[0], a = h.angle + 0.5; return [[h.x + Math.sin(a) * 15, h.y + 3.2, h.z + Math.cos(a) * 15], [h.x, h.y + 2.2, h.z]]; }, far: () => { const c = world.center; return [[c.x + 60, c.y + 22, c.z + 45], [c.x, c.y + 5, c.z]]; } };
+const SPOTS = { street: () => { const h = world.buildings[0], a = h.angle + 0.5; return [[h.x + Math.sin(a) * 15, h.y + 3.2, h.z + Math.cos(a) * 15], [h.x, h.y + 2.2, h.z]]; }, window: () => { const { at, into } = view.rooms[0].door, p = [at.x - into.x * 4.2 + into.z * 2.2, at.y + 1.5, at.z - into.z * 4.2 - into.x * 2.2]; return [p, [at.x + into.x * 3, at.y + 1.1, at.z + into.z * 3]]; }, inside: () => { const { at, into } = view.rooms[0].door; return [[at.x + into.x * 0.9, at.y + 1.6, at.z + into.z * 0.9], [at.x + into.x * 4 + into.z * 1.5, at.y + 1.1, at.z + into.z * 4 - into.x * 1.5]]; }, far: () => { const c = world.center; return [[c.x + 60, c.y + 22, c.z + 45], [c.x, c.y + 5, c.z]]; } };
 const [from, to] = SPOTS[params.get('at') ?? 'street'](); from[1] = Math.max(from[1], world.field.heightAt(from[0], from[2]) + 1.8); camera.position.set(...from); camera.lookAt(...to); camera.updateMatrixWorld(); window.V = { world, view, camera, scene, renderer, atmosphere };
-view.update(time, camera, 1); SHARED.uClouds.value.set(time * 0.00035, time * 0.00021, 0.42);
+view.update(time, camera, 1); if (!params.has('once')) view.update(time + 0.05, camera, 1); SHARED.uClouds.value.set(time * 0.00035, time * 0.00021, 0.42);
 
 const surroundings = createEnvironment(renderer, atmosphere);
 
@@ -45,22 +46,26 @@ const texture = (map) => map.isPixi ??= (() => { let { data } = map.image; const
 const { sightOf, AO, MIST, BLUR, LIGHT, FINAL } = PASSES, Q = QUALITY.high, node = (v) => uniform(v);
 const texel = node(new THREE.Vector2(1 / W, 1 / H)), aoTexel = node(new THREE.Vector2(2 / W, 2 / H)), lampList = Array.from({ length: Q.lamps }, () => new THREE.Vector4()), burning = uniform(0, 'int');
 const eyes = { inverse: node(camera.projectionMatrixInverse), camera: node(camera.matrixWorld), eye: node(camera.position), scale: node(camera.projectionMatrix.elements[5] / 2), strength: node(atmosphere.strength) }, handles = {};
-const at = Object.fromEntries(['Color', 'Depth', 'Open', 'Mist', 'Far', 'Sun'].map((n) => [n, stand(n)])), seen = sightOf(at.Depth, eyes.inverse), air = airUniforms(atmosphere);
+const at = Object.fromEntries(['Color', 'Depth', 'Open', 'Mist', 'Far', 'Sun', 'Mark'].map((n) => [n, stand(n)])), seen = sightOf(at.Depth, eyes.inverse), air = airUniforms(atmosphere);
 const CODE = {
   ao: AO(Q.ao, seen, { color: at.Color, texel: aoTexel, scale: eyes.scale }), mist: MIST(Q.mist, seen, { camera: eyes.camera, eye: eyes.eye, sun: { taken: node(1), reached: (p) => texture3D(at.Sun, p).level(0).r } }),
   across: BLUR(at.Color, at.Far, aoTexel.mul(vec2(1, 0))), down: BLUR(at.Color, at.Far, aoTexel.mul(vec2(0, 1))),
-  light: LIGHT(seen, air, { color: at.Color, depth: at.Depth, open: at.Open, mist: at.Mist, camera: eyes.camera, eye: eyes.eye, texel, lamps: uniformArray(lampList), burning, strength: eyes.strength, density: node(0.00075), shafts: node(0.0008) }),
+  light: LIGHT(seen, air, { color: at.Color, depth: at.Depth, open: at.Open, mist: at.Mist, camera: eyes.camera, eye: eyes.eye, texel, lamps: uniformArray(lampList), burning, strength: eyes.strength, density: node(0.00075), shafts: node(0.0008), mark: at.Mark }),
   final: Fn(() => { const c = FINAL({ map: at.Color, mist: at.Mist, glow: null, focus: node(20), blur: node(0), texel }); return vec4(pow(max(c.rgb, 0), vec3(2.2)), 1); })(),
 };
 renderer.toneMappingExposure = 1.3; for (const n in CODE) { CODE[n] = extractPass(renderer, CODE[n]); (window.BITS ??= {})[`pass_${n}`] = { raw: CODE[n].raw, body: CODE[n].body, code: CODE[n].code, fields: Object.fromEntries(Object.entries(CODE[n].fields).map(([k, f]) => [k, [f.type, f.node.name, f.node.value?.toArray?.() ?? f.node.value, f.node.constructor.name]])) }; }
 if (atmosphere.night > 0.05) { const lit = lampsInSight(view.lights, camera, Q.lamps); lit.forEach((l, i) => lampList[i].fromArray(l)); burning.value = lit.length; }
+// What a thing is, for the lamps: PixiJS 3D keeps it in a picture of its own beside the colour. Half of what three.js has in the alpha.
+const markBit = (name, end) => ({ name, outputs: { mark: 'f32' }, gpu: { fragment: { end } }, gl: { fragment: { end } } });
+const MARK = { name: 'mark', format: 'r8unorm', clearValue: [0.5, 0, 0, 0], bits: { opaque: markBit('markPlain', 'if ( outputs.mark == 0.0 ) { outputs.mark = 0.5; }') } }, THIN = markBit('markThin', 'outputs.mark = 0.25;');
 class Light3D extends P3.PostEffect {
+  requiredOutputs = [MARK];
   constructor() { super({ stage: 'beforeToneMapping' }); }
   build(graph, { renderer: r, input, output }) {
     const half = () => graph.createColor({ resolutionScale: 0.5, format: 'rgba16float' }), Depth = graph.sceneDepth, add = (name, code, from, to) => { graph.addPass(new IslandPass(r, name, CODE[code], from, to)); return to; };
     const far = add('mist', 'mist', { Depth, Detail: texture(details().detail), Sun: true }, half()), open = add('ao', 'ao', { Color: input, Depth }, half());
     const soften = (n, map) => add(`${n}_down`, 'down', { Color: add(`${n}_across`, 'across', { Color: map, Far: far }, half()), Far: far }, half());
-    handles.mist = soften('soft_mist', far); add('light', 'light', { Color: input, Depth, Open: soften('soft_ao', open), Mist: handles.mist }, output);
+    handles.mist = soften('soft_mist', far); add('light', 'light', { Color: input, Depth, Mark: graph.getSceneOutput(MARK), Open: soften('soft_ao', open), Mist: handles.mist }, output);
   }
 }
 class Finish extends P3.PostEffect { constructor() { super({ stage: 'beforeToneMapping' }); } build(graph, { renderer: r, input, output }) { graph.addPass(new IslandPass(r, 'final', CODE.final, { Color: input, Mist: handles.mist }, output)); } }
@@ -94,10 +99,32 @@ const surfaces = new Map(), fresh = [];
 /** The fields of a material that hold what the surface reads: their types, and how to bring them up to date. */
 const fieldsOf = (it) => Object.fromEntries([...it.used.map((n) => [n, 'f32']), ...Object.entries(it.fields).map(([n, { type }]) => [n, type])]);
 function keepFresh(material, it) {
-  const refresh = () => { for (const n of it.used) material.data[n] = VALUES[n](); for (const [n, { node, i }] of Object.entries(it.fields)) { const v = i === undefined ? node.value : (node.array ?? node.value)[i]; material.data[n] = typeof v === 'number' ? v : v.toArray(); } }; refresh(); fresh.push(refresh);
+  const refresh = () => { for (const n of it.used) material.data[n] = VALUES[n](); for (const [n, { node, i, get }] of Object.entries(it.fields)) { const v = get ? get() : i === undefined ? node.value : (node.array ?? node.value)[i]; material.data[n] = typeof v === 'number' || Array.isArray(v) ? v : v.toArray(); } }; refresh(); fresh.push(refresh);
 } window.BITS ??= {};
 // The clouds dim the sun, and it shines through leaves and blades: what WorldLight does in three.js.
 const CLOUD = extractPass(renderer, vec4(cloudShade(property('vec3', 'PLACE'))));
+// A room is lit by its windows, its fire and its lamp: what RoomLight does in three.js, from the same code.
+const ROOM = (() => {
+  const s = roomShade(property('vec3', 'PLACE'), property('vec3', 'FACING')), room = roomLight(), parts = { Day: extractPass(renderer, vec4(s.day, s.out), { room }), Glow: extractPass(renderer, vec4(s.glow, 0), { room }) };
+  const wgsl = api === 'webgpu', key = (node) => Object.keys(room).find((k) => room[k].value === (node.array ?? node.value)), fields = {}, globals = [], fill = [], seen = new Set(), codes = [];
+  const word = (text) => { for (const n of Object.keys(fields).map((f) => f.split('_')[0])) text = text.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), `R_${n}`); return text; };
+  for (const part of Object.values(parts)) for (const [n, { type, size, node }] of Object.entries(part.fields)) {
+    if (seen.has(n)) continue; seen.add(n); const k = key(node), t = wgsl ? type : { f32: 'float', 'vec4<f32>': 'vec4' }[type];
+    if (size) { const names = Array.from({ length: size }, (_, i) => { fields[`${n}_${i}`] = { type: 'vec4<f32>', k, i }; return `material.${n}_${i}`; }); globals.push(wgsl ? `var<private> R_${n} : array<vec4<f32>, ${size}>;` : `vec4 R_${n}[${size}];`); fill.push(`R_${n} = ${wgsl ? `array<vec4<f32>, ${size}>` : `vec4[${size}]`}( ${names} );`); }
+    else { fields[n] = { type, k, node }; globals.push(wgsl ? `var<private> R_${n} : ${t};` : `${t} R_${n};`); fill.push(`R_${n} = material.${n};`); }
+  }
+  for (const part of Object.values(parts)) for (const f of part.code.split(/\n(?=(?:fn|float|vec[234]) \w+ ?\()/)) { const name = f.match(/^(?:fn|float|vec[234]) (\w+)/)?.[1]; if (name && !seen.has(name)) { seen.add(name); codes.push(f); } }
+  const fn = (name, part) => { const lines = part.body.split('\n'), at = lines.findIndex((l) => /^\s/.test(l) && l.trim()); lines.splice(at, 0, 'PLACE = place; FACING = facing;'); return `${wgsl ? `fn room${name}( place: vec3<f32>, facing: vec3<f32> ) -> vec4<f32>` : `vec4 room${name}( vec3 place, vec3 facing )`} {\n${lines.join('\n')}\nreturn RESULT;\n}`; };
+  globals.push(wgsl ? 'var<private> R_out : f32;' : 'float R_out;');
+  const header = word(`${globals.join('\n')}\n${codes.join('\n')}\n${fn('Day', parts.Day)}\n${fn('Glow', parts.Glow)}`), v3 = wgsl ? 'vec3<f32>' : 'vec3', at = wgsl ? 'input.vPosition' : 'vPosition', let4 = wgsl ? 'let' : 'vec4', let3 = wgsl ? 'let' : 'vec3';
+  const fragment = { end: 'outputs.mark = 1.0 - 0.5 * step( 0.5, R_out );', lobePreLighting: fill.join(' '), lobePostLighting: `{ ${let4} shade = roomDay( ${at}, normal ); ${let3} up = normalize( mix( normal * 0.35 + ${v3}( 0.0, 1.0, 0.0 ), normal, shade.w ) );
+      finalColor = ( ambient + ( sampleEnvironment( up, 1.0 ) - sampleEnvironment( normal, 1.0 ) ) * albedo * ( 1.0 - metallic ) ) * occlusion * shade.xyz + directLight + emissive + albedo * ( 1.0 - metallic ) * roomGlow( ${at}, normal ).xyz; R_out = shade.w; }` };
+  const types = Object.fromEntries(Object.entries(fields).map(([n, { type }]) => [n, type])), bit = { name: 'roomLight', outputs: { mark: 'f32' }, bindings: { material: types }, ...(wgsl ? { gpu: { header, fragment } } : { gl: { fragment: { header, ...fragment } } }) };
+  // The values of the room of a material, or those that all rooms share: the hour, the time, and how used the eyes are to the dark.
+  const four = (v) => (typeof v === 'number' ? v : [...v.toArray(), 0, 0].slice(0, Math.max(4, v.toArray().length)));
+  const of = (lit) => Object.fromEntries(Object.entries(fields).map(([n, { type, k, i, node }]) => [n, { type, get: k ? () => four(i === undefined ? lit[k].value : lit[k].value[i]) : () => node.value }]));
+  return { bit, of, raw: parts };
+})(); window.BITS.room = { bit: ROOM.bit };
 function sunBit(through, seesDetail) {
   const wgsl = api === 'webgpu', v3 = wgsl ? 'vec3<f32>' : 'vec3', let3 = wgsl ? 'let' : 'vec3', let1 = wgsl ? 'let' : 'float', at = wgsl ? 'input.vPosition' : 'vPosition', data = wgsl ? 'global.uLightData' : 'uLightData', body = CLOUD.body.replace(/(?:fx\.)?\bu\d+\b/g, 'clouds').replaceAll('seeDetail(', 'sampleDetailDirect(');
   const header = `${wgsl ? '' : 'vec4 sampleDetailDirect( vec2 uv );'}\n${CLOUD.code}\n${wgsl ? 'fn cloudAt( place: vec3<f32>, clouds: vec3<f32> ) -> f32' : 'float cloudAt( vec3 place, vec3 clouds )'} {\n${body.replace(/(\n(?![^\n]*;)|$)/, '\n$1').replace(/(\n\s*(?!var |vec|float|int|bool|mat))/, '\nPLACE = place;$1')}\nreturn RESULT.x;\n}`;
@@ -126,6 +153,8 @@ async function nativeMaterial(source, geometry, copies) {
     const look = { name, ...(shape && { requires: [shape] }), bindings: { material: fields, ...inst }, textures: it.pictures.filter((n) => !shape || !it.early.includes(n)).map((n) => n.toLowerCase()), ...both({ ...(wgsl ? { header: it.header } : {}), fragment: { ...(wgsl ? {} : { header: it.header }), material: (copies ? 'albedo *= instance.tint.rgb;\n' : '') + it.fragment.replace('EXTRA', extra) } }) };
     window.BITS[name] = { shape, look, raw: it.raw };
     const textures = Object.fromEntries(Object.entries(it.maps).map(([n, map]) => [n.toLowerCase(), texture(map)])), options = { baseColor: 0xffffff, vertexColors: Boolean(source.vertexColors), ...(source.transparent && { alphaMode: 'blend' }), doubleSided: source.side !== THREE.FrontSide, textures, extraBits: [...(shape ? [shape] : []), look, ...(source.key === 'sky' ? [{ name: 'farAway', ...both({ vertex: { afterTransform: wgsl ? 'clipPosition.z = clipPosition.w * 0.9999999;' : 'gl_Position.z = gl_Position.w * 0.9999998;' } }) }] : [])], label: name };
+    if (String(source.key).startsWith('cover')) options.extraBits.push(THIN);
+    if (source.room) { options.extraBits.push(ROOM.bit); Object.assign(it.fields, ROOM.of(source.room)); }
     if (!source.fragmentNode) { options.extraBits.push(sunBit(Boolean(source.light?.()?.through), it.pictures.includes('Detail'))); textures.detail ??= texture(details().detail); withClouds(it); }
     material = source.fragmentNode ? new FlatMaterial(options) : new Material3D({ ...options, roughness: source.roughness ?? 0.9, metallic: source.metalness ?? 0 });
     keepFresh(material, it);
@@ -164,7 +193,7 @@ for (const o of meshes) {
     const material = await nativeMaterial(source, o.geometry, Boolean(o.isInstancedMesh)), { start, count } = o.geometry.drawRange, whole = (o.geometry.index ?? o.geometry.attributes.position).count, geometry = nativeGeometry(o.geometry, [start, Math.min(count, whole - start)]);
     if (o.isInstancedMesh) {
       const batch = new BatchedMesh3D({ size: o.count, cull: 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }), floor = o.geometry.attributes.floorY?.array, world4 = new THREE.Matrix4();
-      for (let i = 0; i < o.count; i++) { world4.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld); batch.setGeometryAt(i, geometry); batch.setMaterialAt(i, material); batch.setMatrixAt(i, m.set ? toPixi(world4) : world4); const c = o.instanceColor?.array; batch.setInstanceDataAt(i, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0); if (!source.transparent) batch.setPassesAt(i, RenderPassBit.OPAQUE | (o.castShadow ? RenderPassBit.SHADOW : 0)); }
+      for (let i = 0; i < o.count; i++) { world4.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld); batch.setGeometryAt(i, geometry); batch.setMaterialAt(i, material); batch.setMatrixAt(i, m.set ? toPixi(world4) : world4); const c = o.instanceColor?.array; batch.setInstanceDataAt(i, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0); batch.setPassesAt(i, source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE | (o.castShadow ? RenderPassBit.SHADOW : 0)); }
       view3d.root.addChild(batch); counts.batches++; counts.copies += o.count;
     } else { view3d.root.addChild(new Mesh3D({ geometry, material, castShadow: o.castShadow, receiveShadow: true })); counts.batches++; }
   } catch (e) { log('FAIL', o.name, kind, e.message); }

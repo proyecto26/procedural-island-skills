@@ -68,11 +68,14 @@ const BLUR = (map, far, away) => Fn(() => {
 /** The scene without water, with its distance from the camera beside the colour. Water bends and mirrors this. */
 const BEHIND = ({ at }, { color }) => vec4(clamp(read(color, screenUV).rgb, 0, 1000), min(at(screenUV).z.negate(), 60000));
 
-/** Adds what the picture of the scene lacks: shade in corners, light thrown between surfaces, up to `lamps` lamps, haze and shafts of sun. */
-const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, texel, lamps, burning, strength, density, shafts }) => Fn(() => {
+/**
+ * Adds what the picture of the scene lacks: shade in corners, light thrown between surfaces, up to `lamps` lamps, haze and shafts of sun.
+ * The alpha of `color` tells what a thing is: 0.5 for blades, 2 for the inside of a room. A renderer that keeps no alpha gives `mark`, a picture with half of that in its red.
+ */
+const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, texel, lamps, burning, strength, density, shafts, mark }) => Fn(() => {
   // A smoothed pixel on the horizon holds sea and sky, but its depth may be that of the sky alone. Without the haze of what lies under it, it would be a dark line.
   const spot = select(read(depth, screenUV).r.lessThan(1), screenUV, screenUV.add(vec2(0, texel.y))).toVar(), solid = read(depth, spot).r.lessThan(1).toVar(), v = at(spot).toVar();
-  const { uNight, uInside } = SHARED, seen = read(color, screenUV).toVar(), c = clamp(seen.rgb, 0, 1000).toVar(), thin = clamp(sub(2, seen.a.mul(2)), 0, 1).toVar();
+  const { uNight, uInside } = SHARED, seen = read(color, screenUV).toVar(), c = clamp(seen.rgb, 0, 1000).toVar(), kind = (mark ? read(mark, screenUV).r.mul(2) : seen.a).toVar(), thin = clamp(sub(2, kind.mul(2)), 0, 1).toVar();
   const dir = camera.mul(vec4(normalize(v), 0)).xyz.toVar(), place = camera.mul(vec4(v, 1)).xyz.toVar(), dist = length(v).toVar();
   If(solid, () => {
     const around = read(open, screenUV).toVar(), ao = around.a, hue = c.div(max(c.r, max(c.g, c.b)).add(mix(0.05, 0.012, thin))).toVar();
@@ -80,7 +83,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
     c.mulAssign(mix(mix(vec3(ao), vec3(1), vec3(0.17, 0.07, 0.05).mul(ao.oneMinus())), vec3(1), smoothstep(0.35, 1.6, luminance(c)).mul(0.5)));
     c.addAssign(around.rgb.mul(hue).mul(1.15));
     // Surfaces in rooms have an alpha of 2. They have lamps of their own, and walls between them and these.
-    If(uNight.greaterThan(0.1).and(seen.a.lessThan(1.5)), () => {
+    If(uNight.greaterThan(0.1).and(kind.lessThan(1.5)), () => {
       const n = camera.mul(vec4(facing(v, texel), 0)).xyz.toVar();
       Loop({ start: int(0), end: burning, type: 'int', condition: '<' }, ({ i }) => {
         const lamp = lamps.element(i).toVar(), to = lamp.xyz.sub(place).toVar(), d2 = dot(to, to).toVar(), reach2 = lamp.w.mul(lamp.w).toVar();
@@ -95,7 +98,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
   const toward = pow(max(dot(dir, sky.uSunDir).mul(0.5).add(0.5), 0), 7);
   c.addAssign(sky.uSunColor.mul(read(mist, screenUV).r).mul(shafts).mul(strength).mul(toward.mul(0.95).add(0.12)));
   // A halo around each lamp: the light it leaves in the air on the way to the eye. The walls of a room are in front of all of it.
-  If(uNight.greaterThan(0.1).and(seen.a.lessThan(1.5).or(uInside.lessThan(0.5))), () => {
+  If(uNight.greaterThan(0.1).and(kind.lessThan(1.5).or(uInside.lessThan(0.5))), () => {
     Loop({ start: int(0), end: burning, type: 'int', condition: '<' }, ({ i }) => {
       const to = lamps.element(i).xyz.sub(eye).toVar(), t = clamp(dot(to, dir), 0, dist).toVar(), gap = to.sub(dir.mul(t)).toVar();
       c.addAssign(vec3(1, 0.55, 0.22).mul(uNight.mul(0.045)).div(dot(gap, gap).mul(1.6).add(0.05)).mul(ebb(9, 0, length(gap))).mul(smoothstep(0, 4, t)).mul(step(length(to).sub(0.6), dist)));

@@ -10,9 +10,9 @@ const flat = (v) => (typeof v === 'number' ? v : v.isMatrix4 ? v.elements : v.to
 /** A picture that stands for one that PixiJS 3D has: its name is what the code calls it. */
 export const stand = (name) => Object.assign(name === 'Sun' ? new THREE.Data3DTexture(new Uint8Array(32), 2, 2, 2) : new THREE.DataTexture(new Uint8Array(4), 1, 1), { name, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
 
-export function extractPass(renderer, node) {
+export function extractPass(renderer, node, own = {}) {
   const wgsl = Boolean(renderer.backend.isWebGPUBackend); let b;
-  const material = Object.assign(new THREE.NodeMaterial(), { fog: false, lights: false, fragmentNode: Fn((builder) => { b = builder; RESULT.assign(vec4(node)); return RESULT; })() }), quad = new THREE.QuadMesh(material), target = new THREE.RenderTarget(7, 5);
+  const material = Object.assign(new THREE.NodeMaterial(), { ...own, fog: false, lights: false, fragmentNode: Fn((builder) => { b = builder; RESULT.assign(vec4(node)); return RESULT; })() }), quad = new THREE.QuadMesh(material), target = new THREE.RenderTarget(7, 5);
   renderer.setRenderTarget(target); renderer.render(quad, quad.camera); renderer.setRenderTarget(null);
   const shader = b.fragmentShader, main = wgsl ? shader.search(/@fragment\s/) : shader.search(/void main\s*\(/), codes = shader.indexOf('// codes'), start = shader.indexOf('// code\n', main) + 8, vars = shader.indexOf('// vars');
   let flow = shader.slice(start), list = shader.slice(vars + 7, codes < 0 ? main : codes), code = codes < 0 ? '' : shader.slice(codes + 8, main); const last = flow.lastIndexOf('RESULT = '); flow = flow.slice(0, flow.indexOf(';', last) + 1);
