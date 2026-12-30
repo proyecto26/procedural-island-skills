@@ -147,7 +147,7 @@ export function leafMaterial(kind, { sway = 0.012, flutter = 0.012 } = {}) {
     look() { const a = diffuseColor.a, { uThin } = SHARED; Discard(a.lessThan(mix(0.5, 0.05, uThin))); a.assign(mix(1, a, uThin)); },
   });
   // Both faces share the crown's normal; three would flip it on the back.
-  return Object.assign(material, { alphaTestNode: EDGE, positionNode: windy(sway, flutter), normalNode: normalViewGeometry });
+  return Object.assign(material, { name: `leaves:${sway}:${flutter}`, alphaTestNode: EDGE, positionNode: windy(sway, flutter), normalNode: normalViewGeometry });
 }
 
 /**

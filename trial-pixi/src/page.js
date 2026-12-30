@@ -4,42 +4,35 @@ import * as X3 from '@pixi/3d/extras';
 import { Application, Buffer, UniformGroup, BufferUsage, BufferImageSource, CubeTexture, Texture } from 'pixi.js';
 import { generateWorld } from '@engine/world/generate.js';
 import { buildWorld } from '@engine/world/build.js';
-import { createRenderer } from '@engine/render/renderer.js';
-import { createPipeline, lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
-import { airUniforms, createAtmosphere, createEnvironment, createSky } from '@engine/render/sky.js';
+import { lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
+import { airUniforms, createAtmosphere, createSky, createSurroundings } from '@engine/render/sky.js';
 import { createWater } from '@engine/render/water.js';
 import { cloudShade, details, SHARED } from '@engine/render/detail.js';
 import { roomLight, roomShade } from '@engine/render/surfaces.js';
 import { Fn, max, pow, property, texture3D, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
-import { extractPass, IslandPass, stand } from './passes.js';
-import { attributeName, extract } from './extract.js';
+import { IslandPass, stand } from './passes.js';
+import { createCode } from './code.js';
+import { createCube } from './cube.js';
+import { createThree } from './reference.js';
+const attributeName = (name) => `a${name[0].toUpperCase()}${name.slice(1)}`;
 window.THREE = THREE; window.P3 = P3;
 // On a tablet or phone nobody reads the console: with `tell`, the page sends what it logs to the server, and then goes on to the next query of `chain`.
 const telling = new URLSearchParams(location.search).get('tell'), tell = (extra = {}) => telling && fetch(`/report?name=${telling}.json`, { method: 'POST', body: JSON.stringify({ agent: navigator.userAgent, gpu: Boolean(navigator.gpu), screen: `${innerWidth}x${innerHeight} @${devicePixelRatio}`, log: window.LOG ?? [], ...extra }) }).catch(() => {});
 if (telling) { setInterval(tell, 2500); addEventListener('error', (e) => { (window.LOG ??= []).push(`ERROR ${e.message}`); tell(); }); addEventListener('unhandledrejection', (e) => { (window.LOG ??= []).push(`REJECTED ${e.reason?.stack ?? e.reason}`.slice(0, 900)); tell(); }); }
 const params = new URLSearchParams(location.search), api = params.get('api') ?? 'webgpu', W = 1200, H = 720, log = (...a) => { (window.LOG ??= []).push(a.join(' ')); console.log(...a); };
-const atmosphere = createAtmosphere({ hour: Number(params.get('hour') ?? 15.5) }), world = generateWorld('village', 26), renderer = await createRenderer({ prefer: api, antialias: true });
-renderer.shadowMap.enabled = true; const canvas3 = renderer.domElement; canvas3.id = 'three'; document.body.append(canvas3);
+const atmosphere = createAtmosphere({ hour: Number(params.get('hour') ?? 15.5) }), world = generateWorld(params.get('world') ?? 'village', Number(params.get('seed') ?? 26));
+// Three.js, for a picture to compare with and for the code. In the page with PixiJS only both are missing.
+const three = await createThree(api), renderer = three?.renderer, CODER = await createCode(api, renderer);
 const view = buildWorld(world, { atmosphere }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, W / H, 0.3, 5500), time = 12;
 const SPOTS = { street: () => { const h = world.buildings[0], a = h.angle + 0.5; return [[h.x + Math.sin(a) * 15, h.y + 3.2, h.z + Math.cos(a) * 15], [h.x, h.y + 2.2, h.z]]; }, window: () => { const { at, into } = view.rooms[0].door, p = [at.x - into.x * 4.2 + into.z * 2.2, at.y + 1.5, at.z - into.z * 4.2 - into.x * 2.2]; return [p, [at.x + into.x * 3, at.y + 1.1, at.z + into.z * 3]]; }, inside: () => { const { at, into } = view.rooms[0].door; return [[at.x + into.x * 0.9, at.y + 1.6, at.z + into.z * 0.9], [at.x + into.x * 4 + into.z * 1.5, at.y + 1.1, at.z + into.z * 4 - into.x * 1.5]]; }, far: () => { const c = world.center; return [[c.x + 60, c.y + 22, c.z + 45], [c.x, c.y + 5, c.z]]; } };
-const [from, to] = SPOTS[params.get('at') ?? 'street'](); from[1] = Math.max(from[1], world.field.heightAt(from[0], from[2]) + 1.8); camera.position.set(...from); camera.lookAt(...to); camera.updateMatrixWorld(); window.V = { world, view, camera, scene, renderer, atmosphere };
+const [from, to] = SPOTS[params.get('at') ?? 'street'](); from[1] = Math.max(from[1], world.field.heightAt(from[0], from[2]) + 1.8); camera.position.set(...from); camera.lookAt(...to); camera.updateMatrixWorld(); if (api === 'webgpu') { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); } window.V = { world, view, camera, scene, renderer, atmosphere };
 view.update(time, camera, 1); if (!params.has('once')) view.update(time + 0.05, camera, 1); SHARED.uClouds.value.set(time * 0.00035, time * 0.00021, 0.42);
 
-const surroundings = createEnvironment(renderer, atmosphere);
+const surroundings = createSurroundings(atmosphere);
 
 // 1. The picture that three.js draws.
-async function reference() {
-  const pipeline = createPipeline(renderer, { atmosphere, quality: 'high' }), sky = createSky(atmosphere), water = createWater({ atmosphere }), sun = new THREE.DirectionalLight(atmosphere.sunColor, atmosphere.strength);
-  sun.castShadow = true; sun.shadow.mapSize.setScalar(4096); sun.shadow.normalBias = 0.04; Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 20, far: 340 });
-  sun.target.position.set(...to); sun.position.copy(sun.target.position).addScaledVector(atmosphere.sunDirection, 170); scene.add(sky.mesh, sun, sun.target, view.root);
-  scene.environment = surroundings.texture; scene.environmentIntensity = atmosphere.ambient;
-  water.setGround({ texture: view.groundMap, size: world.field.size, seabed: -9, river: view.river, whale: view.whale }); pipeline.setWorld({ root: view.root, radius: world.radius * 1.3, lights: view.lights });
-  pipeline.uniforms.blur.value = 0; pipeline.setSize(W, H); water.update(time); sky.mesh.position.copy(camera.position); for (let i = 0; i < 3; i++) { pipeline.render(scene, camera, water); await new Promise(requestAnimationFrame); }
-  if (params.has('fps')) { const n = 120, t0 = performance.now(); for (let i = 0; i < n; i++) { pipeline.render(scene, camera, water); await new Promise(requestAnimationFrame); } log('three frames', n, 'mean', ((performance.now() - t0) / n).toFixed(1), 'ms'); }
-  window.SKY = sky; scene.remove(view.root);
-}
-if (!params.has('quick')) await reference(); else { const s = createSky(atmosphere); s.mesh.position.copy(camera.position); window.SKY = s; }
-log('three.js done', Math.round(performance.now()), 'ms');
+if (three && !params.has('quick')) await three.reference({ atmosphere, view, world, scene, camera, time, to, size: [W, H], log, params }); else { const s = createSky(atmosphere); s.mesh.position.copy(camera.position); window.SKY = s; }
+log('ready for PixiJS', Math.round(performance.now()), 'ms');
 
 // 2. The same island in objects of PixiJS 3D.
 const app = new Application(); await app.init({ width: W, height: H, preference: api, antialias: !params.has('noaa'), backgroundColor: 0x88aacc, preserveDrawingBuffer: true }); app.canvas.id = 'pixi'; document.body.append(app.canvas); app.ticker.stop();
@@ -50,14 +43,15 @@ const texture = (map) => map.isPixi ??= (() => { let { data } = map.image; const
 const { sightOf, AO, MIST, BLUR, LIGHT, FINAL } = PASSES, Q = QUALITY.high, node = (v) => uniform(v);
 const texel = node(new THREE.Vector2(1 / W, 1 / H)), aoTexel = node(new THREE.Vector2(2 / W, 2 / H)), lampList = Array.from({ length: Q.lamps }, () => new THREE.Vector4()), burning = uniform(0, 'int');
 const eyes = { inverse: node(camera.projectionMatrixInverse), camera: node(camera.matrixWorld), eye: node(camera.position), scale: node(camera.projectionMatrix.elements[5] / 2), strength: node(atmosphere.strength) }, handles = {};
-const at = Object.fromEntries(['Color', 'Depth', 'Open', 'Mist', 'Far', 'Sun', 'Mark'].map((n) => [n, stand(n)])), seen = sightOf(at.Depth, eyes.inverse), air = airUniforms(atmosphere);
+const at = Object.fromEntries(['Color', 'Depth', 'Open', 'Mist', 'Far', 'Sun', 'Mark'].map((n) => [n, stand(n)])), seen = sightOf(at.Depth, eyes.inverse), air = airUniforms(atmosphere), taken = node(1), lamps = uniformArray(lampList), density = node(0.00075), shafts = node(0.0008), focus = node(20), blur = node(0);
+const NAMES = { ...air, ...eyes, texel, aoTexel, burning, lamps, taken, density, shafts, focus, blur };
 const CODE = {
-  ao: AO(Q.ao, seen, { color: at.Color, texel: aoTexel, scale: eyes.scale }), mist: MIST(Q.mist, seen, { camera: eyes.camera, eye: eyes.eye, sun: { taken: node(1), reached: (p) => texture3D(at.Sun, p).level(0).r } }),
+  ao: AO(Q.ao, seen, { color: at.Color, texel: aoTexel, scale: eyes.scale }), mist: MIST(Q.mist, seen, { camera: eyes.camera, eye: eyes.eye, sun: { taken, reached: (p) => texture3D(at.Sun, p).level(0).r } }),
   across: BLUR(at.Color, at.Far, aoTexel.mul(vec2(1, 0))), down: BLUR(at.Color, at.Far, aoTexel.mul(vec2(0, 1))),
-  light: LIGHT(seen, air, { color: at.Color, depth: at.Depth, open: at.Open, mist: at.Mist, camera: eyes.camera, eye: eyes.eye, texel, lamps: uniformArray(lampList), burning, strength: eyes.strength, density: node(0.00075), shafts: node(0.0008), mark: at.Mark }),
-  final: Fn(() => { const c = FINAL({ map: at.Color, mist: at.Mist, glow: null, focus: node(20), blur: node(0), texel }); return vec4(pow(max(c.rgb, 0), vec3(2.2)), 1); })(),
+  light: LIGHT(seen, air, { color: at.Color, depth: at.Depth, open: at.Open, mist: at.Mist, camera: eyes.camera, eye: eyes.eye, texel, lamps, burning, strength: eyes.strength, density, shafts, mark: at.Mark }),
+  final: Fn(() => { const c = FINAL({ map: at.Color, mist: at.Mist, glow: null, focus, blur, texel }); return vec4(pow(max(c.rgb, 0), vec3(2.2)), 1); })(),
 };
-renderer.toneMappingExposure = 1.3; for (const n in CODE) { CODE[n] = extractPass(renderer, CODE[n]); (window.BITS ??= {})[`pass_${n}`] = { raw: CODE[n].raw, body: CODE[n].body, code: CODE[n].code, fields: Object.fromEntries(Object.entries(CODE[n].fields).map(([k, f]) => [k, [f.type, f.node.name, f.node.value?.toArray?.() ?? f.node.value, f.node.constructor.name]])) }; }
+if (renderer) renderer.toneMappingExposure = 1.3; for (const n in CODE) { CODE[n] = CODER.pass(`pass:${n}`, CODE[n], {}, NAMES); (window.BITS ??= {})[`pass_${n}`] = { raw: CODE[n].raw, body: CODE[n].body, code: CODE[n].code, fields: Object.fromEntries(Object.entries(CODE[n].fields).map(([k, f]) => [k, [f.type, f.node.name, f.node.value?.toArray?.() ?? f.node.value, f.node.constructor.name]])) }; }
 if (atmosphere.night > 0.05) { const lit = lampsInSight(view.lights, camera, Q.lamps); lit.forEach((l, i) => lampList[i].fromArray(l)); burning.value = lit.length; }
 // What a thing is, for the lamps: PixiJS 3D keeps it in a picture of its own beside the colour. Half of what three.js has in the alpha.
 const markBit = (name, end) => ({ name, outputs: { mark: 'f32' }, gpu: { fragment: { end } }, gl: { fragment: { end } } });
@@ -82,34 +76,27 @@ class WaterPass extends Pass3D { stage = 'afterTransparent'; build(graph, ctx) {
 const { BloomEffect } = X3;
 const srgb = (c) => [...c.clone().convertLinearToSRGB().toArray()].map((v) => Math.min(1, v));
 /** The light from all around, as a cube texture of PixiJS that it filters by itself. PixiJS 3D has no strength for it, so that is in the picture. */
-async function nativeEnvironment(size = 64) {
-  const looks = { right: [[1, 0, 0], [0, 1, 0]], left: [[-1, 0, 0], [0, 1, 0]], top: [[0, 1, 0], [0, 0, -1]], bottom: [[0, -1, 0], [0, 0, 1]], front: [[0, 0, 1], [0, 1, 0]], back: [[0, 0, -1], [0, 1, 0]] };
-  const eye = new THREE.PerspectiveCamera(90, 1, 0.1, 2000), target = new THREE.RenderTarget(size, size, { type: THREE.HalfFloatType }), faces = {}, { toHalfFloat, fromHalfFloat } = THREE.DataUtils, low = !renderer.backend.isWebGPUBackend;
-  for (const [name, [look, up]] of Object.entries(looks)) {
-    eye.up.set(...up); eye.lookAt(...look); renderer.setRenderTarget(target); renderer.render(surroundings.scene, eye); renderer.setRenderTarget(null);
-    const seen = await renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size), face = new Uint16Array(size * size * 4);
-    // The faces of a cube are seen from outside, so left and right change places. WebGL reads from the bottom row up.
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let c = 0; c < 4; c++) face[(y * size + x) * 4 + c] = c === 3 ? 15360 : toHalfFloat(Math.min(60000, fromHalfFloat(seen[((low ? size - 1 - y : y) * size + size - 1 - x) * 4 + c]) * atmosphere.ambient));
-    faces[name] = new BufferImageSource({ resource: face, format: 'rgba16float', width: size, height: size, alphaMode: 'no-premultiply-alpha' });
-  }
-  target.dispose(); return CubeTexture.from({ faces, label: 'surroundings' });
-}
-const view3d = new View3D({ width: W, height: H, shadowQuality: params.get('shadow') ?? 'ultra', toneMapping: 'none', passes: params.has('nopass') ? [new WaterPass()] : [new WaterPass(), new Light3D(), new BloomEffect({ intensity: 0.12, radius: 0.6 }), new Finish()], environment: await nativeEnvironment() }); app.stage.addChild(view3d);
+const AROUND = CODER.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color();
+const nativeEnvironment = () => createCube(app.renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient });
+const view3d = new View3D({ width: W, height: H, shadowQuality: params.get('shadow') ?? 'ultra', toneMapping: 'none', passes: params.has('nopass') ? [new WaterPass()] : [new WaterPass(), new Light3D(), new BloomEffect({ intensity: 0.12, radius: 0.6 }), new Finish()], environment: nativeEnvironment() }); app.stage.addChild(view3d);
 view3d.camera.fov = 36; view3d.camera.near = 0.3; view3d.camera.far = 5500; view3d.camera.position.set(...from); view3d.camera.lookAt({ x: to[0], y: to[1], z: to[2] });
-const sun = new DirectionalLight({ color: srgb(atmosphere.sunColor), intensity: atmosphere.strength, castShadow: !params.has('noshadow'), shadow: params.has('cascades') ? { cascades: 3, maxDistance: 160, ...(params.has('rate') && { update: params.get('rate').split('-').map(Number) }) } : { bounds: Box.fromCenterSize(new Vector3(...to), Number(params.get('box') ?? 120)) } }); sun.position.set(...atmosphere.sunDirection.toArray().map((v) => v * 100)); sun.lookAt({ x: 0, y: 0, z: 0 }); view3d.root.addChild(sun);
+const sun = new DirectionalLight({ color: srgb(atmosphere.sunColor), intensity: atmosphere.strength, castShadow: !params.has('noshadow'), shadow: params.has('cascades') ? { cascades: 3, maxDistance: 160, ...(params.has('rate') && { update: params.get('rate').split('-').map(Number) }) } : { bounds: Box.fromCenterSize(new Vector3(...to), Number(params.get('box') ?? 120)), bias: Number(params.get('bias') ?? 0.0001), normalBias: Number(params.get('lift') ?? 0.04) } }); sun.position.set(...atmosphere.sunDirection.toArray().map((v) => v * 100)); sun.lookAt({ x: 0, y: 0, z: 0 }); view3d.root.addChild(sun);
 
 const LIVE = new Map([[SHARED.uTime, 'TIME'], [SHARED.uNight, 'uNight']]), VALUES = { uNight: () => SHARED.uNight.value };
 const surfaces = new Map(), fresh = [];
+/** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. */
+const idOf = (source, geometry, copies) => [[...new Set([source.key, source.name])].filter(Boolean).join('/'), copies ? 'copies' : 'one', ...Object.entries(geometry.attributes).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`).sort()].join('|');
+const codeOf = (source, geometry, options) => CODER.surface(idOf(source, geometry, options.copies), source, geometry, options, source.userData?.values);
 /** The fields of a material that hold what the surface reads: their types, and how to bring them up to date. */
 const fieldsOf = (it) => Object.fromEntries([...it.used.map((n) => [n, 'f32']), ...Object.entries(it.fields).map(([n, { type }]) => [n, type])]);
 function keepFresh(material, it) {
   const refresh = () => { for (const n of it.used) material.data[n] = VALUES[n](); for (const [n, { node, i, get }] of Object.entries(it.fields)) { const v = get ? get() : i === undefined ? node.value : (node.array ?? node.value)[i]; material.data[n] = typeof v === 'number' || Array.isArray(v) ? v : v.toArray(); } }; refresh(); fresh.push(refresh);
 } window.BITS ??= {};
 // The clouds dim the sun, and it shines through leaves and blades: what WorldLight does in three.js.
-const CLOUD = extractPass(renderer, vec4(cloudShade(property('vec3', 'PLACE'))));
+const CLOUD = CODER.pass('clouds', vec4(cloudShade(property('vec3', 'PLACE'))));
 // A room is lit by its windows, its fire and its lamp: what RoomLight does in three.js, from the same code.
 const ROOM = (() => {
-  const s = roomShade(property('vec3', 'PLACE'), property('vec3', 'FACING')), room = roomLight(), parts = { Day: extractPass(renderer, vec4(s.day, s.out), { room }), Glow: extractPass(renderer, vec4(s.glow, 0), { room }) };
+  const s = roomShade(property('vec3', 'PLACE'), property('vec3', 'FACING')), room = roomLight(), same = (node) => Object.keys(room).find((k) => room[k].value === (node.array ?? node.value)), parts = { Day: CODER.pass('room:day', vec4(s.day, s.out), { room }, room, same), Glow: CODER.pass('room:glow', vec4(s.glow, 0), { room }, room, same) };
   const wgsl = api === 'webgpu', key = (node) => Object.keys(room).find((k) => room[k].value === (node.array ?? node.value)), fields = {}, globals = [], fill = [], seen = new Set(), codes = [];
   const word = (text) => { for (const n of Object.keys(fields).map((f) => f.split('_')[0])) text = text.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), `R_${n}`); return text; };
   for (const part of Object.values(parts)) for (const [n, { type, size, node }] of Object.entries(part.fields)) {
@@ -146,12 +133,12 @@ async function nativeMaterial(source, geometry, copies) {
     const tint = { name: 'plainTint', bindings: { instance: { tint: 'vec4<f32>' } }, ...both({ fragment: { material: 'albedo *= instance.tint.rgb;' } }) };
     material = new Material3D({ baseColor: 0xffffff, roughness: source.roughness, doubleSided: source.side !== THREE.FrontSide, textures: { detail: texture(details().detail) }, extraBits: [...(copies ? [tint] : []), sunBit(false, false)] }); keepFresh(material, withClouds({ used: [], fields: {} }));
   } else if (source.key === 'leaves') {
-    const it = await extract(renderer, source, geometry, { live: LIVE, copies }), wind = { name: `wind_${surfaces.size}`, level: 'shape', bindings: { material: fieldsOf(it), instance: { tint: 'vec4<f32>' } }, ...both(wgsl ? { header: it.vertexHeader, vertex: { beforeTransform: it.vertex } } : { vertex: { header: it.vertexHeader, beforeTransform: it.vertex } }) };
+    const it = await codeOf(source, geometry, { live: LIVE, copies }), wind = { name: `wind_${surfaces.size}`, level: 'shape', bindings: { material: fieldsOf(it), instance: { tint: 'vec4<f32>' } }, ...both(wgsl ? { header: it.vertexHeader, vertex: { beforeTransform: it.vertex } } : { vertex: { header: it.vertexHeader, beforeTransform: it.vertex } }) };
     window.BITS[wind.name] = { shape: wind, raw: it.raw };
     const tint = { name: 'leafTint', bindings: { instance: { tint: 'vec4<f32>' } }, ...both({ fragment: { material: (wgsl ? 'normal = normalize( input.vNormal );' : 'normal = normalize( vNormal );') + ' albedo *= instance.tint.rgb; f90 = 0.1; specularNormal = normal;' } }) };
     material = new Material3D({ baseColor: 0xffffff, roughness: 0.78, metallic: 0, vertexColors: true, doubleSided: true, alphaMode: 'mask', alphaCutoff: 0.42, baseColorTexture: texture(source.map), textures: { ...Object.fromEntries(Object.entries(it.maps).map(([n, map]) => [n.toLowerCase(), texture(map)])), detail: texture(details().detail) }, extraBits: [wind, tint, sunBit(true, it.early.includes('Detail'))] }); keepFresh(material, withClouds(it));
   } else {
-    const it = await extract(renderer, source, geometry, { live: LIVE, copies }), extra = source.fragmentNode || !source.look ? '' : `roughness = clamp( rough, 0.045, 1.0 ); f90 = clamp( 1.0 - roughness, 0.05, 1.0 ); fresnelF0 = mix( ${wgsl ? 'vec3<f32>' : 'vec3'}( 0.04 ), albedo, metallic ); specularNormal = normal;${source.emissiveNode ? ' emissive += shine;' : ''}`;
+    const it = await codeOf(source, geometry, { live: LIVE, copies }), extra = source.fragmentNode || !source.look ? '' : `roughness = clamp( rough, 0.045, 1.0 ); f90 = clamp( 1.0 - roughness, 0.05, 1.0 ); fresnelF0 = mix( ${wgsl ? 'vec3<f32>' : 'vec3'}( 0.04 ), albedo, metallic ); specularNormal = normal;${source.emissiveNode ? ' emissive += shine;' : ''}`;
     const fields = fieldsOf(it), name = `island_${String(source.key ?? source.name).replace(/\W/g, '_')}`, inst = copies ? { instance: { tint: 'vec4<f32>' } } : {};
     const shape = it.vertex && { name: `${name}_shape`, level: 'shape', ...(it.early.length && { textures: it.early.map((n) => n.toLowerCase()) }), attributes: it.attributes, interStage: it.types, bindings: { material: fields, ...inst }, ...both(wgsl ? { header: it.vertexHeader, vertex: { beforeTransform: it.vertex } } : { vertex: { header: it.vertexHeader, beforeTransform: it.vertex } }) };
     const look = { name, ...(shape && { requires: [shape] }), bindings: { material: fields, ...inst }, textures: it.pictures.filter((n) => !shape || !it.early.includes(n)).map((n) => n.toLowerCase()), ...both({ ...(wgsl ? { header: it.header } : {}), fragment: { ...(wgsl ? {} : { header: it.header }), material: (copies ? 'albedo *= instance.tint.rgb;\n' : '') + it.fragment.replace('EXTRA', extra) } }) };
@@ -171,7 +158,7 @@ async function puffs(o) {
   for (const [name, a] of Object.entries(g.attributes)) { const k = a.itemSize, data = new Float32Array(n * corners * k); for (let i = 0; i < n; i++) for (let c = 0; c < corners; c++) for (let d = 0; d < k; d++) data[(i * corners + c) * k + d] = a.array[(a.isInstancedBufferAttribute ? i : c) * k + d]; own[name] = new THREE.BufferAttribute(data, k); }
   for (let i = 0; i < n; i++) for (const c of g.index.array) index.push(i * corners + c);
   const flat = new THREE.BufferGeometry(); Object.assign(flat.attributes, own); flat.setIndex(index); flat.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * corners * 3).fill(0.577), 3));
-  const source = Object.assign({}, { name: o.name, key: o.name, side: THREE.DoubleSide, transparent: true, sighted: true, fragmentNode: from.fragmentNode, positionNode: from.userData.shape, blend: from.blending === THREE.AdditiveBlending ? 'add' : 'normal' });
+  const source = Object.assign({}, { name: o.name, key: o.name, side: THREE.DoubleSide, transparent: true, sighted: true, fragmentNode: from.fragmentNode, positionNode: from.userData.shape, userData: { values: from.userData.values }, blend: from.blending === THREE.AdditiveBlending ? 'add' : 'normal' });
   const material = await nativeMaterial(source, flat, false), geometry = nativeGeometry(flat, [0, index.length]); material.state.blendMode = source.blend; material.state.culling = false;
   Object.assign(geometry, { bounds3D: new Box(new Vector3(-1e3, -1e3, -1e3), new Vector3(1e3, 1e3, 1e3)) }); view3d.root.addChild(new Mesh3D({ geometry, material, castShadow: false })); counts.batches++;
 }
@@ -190,6 +177,8 @@ for (const o of meshes) {
   if (o.geometry.isInstancedBufferGeometry && source.userData.shape && o.visible) { await puffs(o); continue; }
   if ((source.fragmentNode && (source.transparent || (o.isInstancedMesh && o.name !== 'horizon'))) || source.isSpriteNodeMaterial || !source.isNodeMaterial || !o.geometry.attributes.normal) { counts.skipped[`${o.name || o.parent?.name}:${kind}`] = (counts.skipped[`${o.name || o.parent?.name}:${kind}`] ?? 0) + 1; continue; }
   let seen = true; for (let q = o; q; q = q.parent) seen &&= q.visible;
+  // For the file with the code everything counts, also what is hidden just now.
+  if (params.has('bake')) { try { await nativeMaterial(source, o.geometry, Boolean(o.isInstancedMesh)); } catch (e) { log('FAIL', o.name, kind, e.message); } continue; }
   if (!seen || (o.isInstancedMesh && !o.count)) continue;
   if (/^cover|fallen|ferns|rocks/.test(kind + o.name) || source.look) { if (o.isInstancedMesh && !o.boundingSphere) o.computeBoundingSphere(); const s = (o.isInstancedMesh ? o : o.geometry).boundingSphere; if (o.isInstancedMesh && s && s.center.clone().applyMatrix4(o.matrixWorld).distanceTo(camera.position) - s.radius > reach) continue; }
   try {
@@ -236,7 +225,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
   for (const o of water.group.children) if (['sea', 'river'].includes(o.name) && o.visible) try {
     const g = o.geometry.clone().translate(...o.position.toArray()); if (!g.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: g.attributes.position.count * 3 }, (_, i) => +(i % 3 === 1)), 3));
     const before = wgsl ? 'SUNOPEN = calculateShadow( global.uLightData[ 3 ].y, global.uLightData[ 3 ].z, input.vPosition, vec3<f32>( 0.0, 1.0, 0.0 ), 1.0 );\n' : 'SUNOPEN = calculateShadow( getLight( 0 ), vPosition, vec3( 0.0, 1.0, 0.0 ), 1.0 );\n';
-    const source = { name: o.name, side: o.material.side, transparent: true, fragmentNode: o.material.fragmentNode, positionNode: o.userData.shape, before }, it = await extract(renderer, source, g, { live: LIVE, copies: false, known: new Map([[picture, 'Behind'], [view.groundMap, 'Ground']]) });
+    const source = { name: o.name, side: o.material.side, transparent: true, fragmentNode: o.material.fragmentNode, positionNode: o.userData.shape, userData: { values: o.material.userData.values }, before }, it = await codeOf(source, g, { live: LIVE, copies: false, known: new Map([[picture, 'Behind'], [view.groundMap, 'Ground']]) });
     const fields = fieldsOf(it);
     const both = (code) => ({ [wgsl ? 'gpu' : 'gl']: code }), vec = wgsl ? 'vec3<f32>' : 'vec3', shape = it.vertex && { name: `${o.name}_shape`, level: 'shape', ...(it.early.length && { textures: it.early.map((n) => n.toLowerCase()) }), attributes: it.attributes, interStage: it.types, bindings: { material: fields }, ...both(wgsl ? { header: it.vertexHeader, vertex: { beforeTransform: it.vertex } } : { vertex: { header: it.vertexHeader, beforeTransform: it.vertex } }) };
     const material4 = it.fragment.replace('EXTRA', `emissive = OUTCOLOR; albedo = ${vec}( 0.0 ); fresnelF0 = ${vec}( 0.0 ); f90 = 0.0;`);
@@ -252,7 +241,7 @@ if (params.has('guest')) {
   const d = new THREE.Vector3(...to).sub(camera.position).setY(0).normalize(), side = new THREE.Vector3(-d.z, 0, d.x), place = (a, s) => { const x = from[0] + d.x * a + side.x * s, z = from[2] + d.z * a + side.z * s; return { x, y: world.field.heightAt(x, z), z }; }, a = place(9.6, 1.5), t = place(9.9, -0.4);
   view3d.root.addChild(new Mesh3D({ geometry: new P3.CapsuleGeometry({ radius: 0.32, height: 1.75 }), material: new Material3D({ baseColor: 0xd9382f, roughness: 0.45 }), position: { ...a, y: a.y + 0.88 } }), new P3.PointLight({ color: 0xff8a30, intensity: 60, range: 9, position: { ...t, y: t.y + 1.3 } }), new Mesh3D({ geometry: new P3.SphereGeometry({ radius: 0.12 }), material: new Material3D({ baseColor: 0xff9040, emissive: { color: 0xff8a30, strength: 6 } }), position: { ...t, y: t.y + 1.3 }, castShadow: false }));
 }
-try { for (let i = 0; i < 4; i++) { const t0 = performance.now(); app.render(); log('frame', i, Math.round(performance.now() - t0), 'ms'); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { log('RENDER', e.stack.slice(0, 1500)); }
+if (!params.has('bake')) try { for (let i = 0; i < 4; i++) { const t0 = performance.now(); app.render(); log('frame', i, Math.round(performance.now() - t0), 'ms'); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { log('RENDER', e.stack.slice(0, 1500)); }
 if (params.has('fps')) { const n = 240, times = []; let last = performance.now(); for (let i = 0; i < n; i++) { if (!params.has('still')) for (const f of fresh) f(); app.render(); await new Promise(requestAnimationFrame); const now = performance.now(); times.push(now - last); last = now; } const late = times.slice(120).sort((a, b) => a - b); log('frames: first second', times.slice(0, 60).reduce((a, b) => a + b, 0).toFixed(0), 'ms; later median', late[60].toFixed(1), 'ms, 95%', late[114].toFixed(1), 'ms, worst', late[119].toFixed(1), 'ms; slow at', times.map((t, k) => (t > 40 ? `${k}:${t.toFixed(0)}` : '')).filter(Boolean).join(' ')); }
 window.APP = app; window.view3d = view3d; window.DONE = true;
 if (telling) { await tell({ done: true }); const shot = await new Promise((r) => app.canvas.toBlob(r, 'image/jpeg', 0.85)); if (shot) await fetch(`/report?name=${telling}.jpg`, { method: 'POST', body: shot }).catch(() => {}); const [next, ...rest] = (params.get('chain') ?? '').split(';').filter(Boolean); if (next) setTimeout(() => location.replace(`?${next}${rest.length ? `&chain=${encodeURIComponent(rest.join(';'))}` : ''}`), 1500); } log('pixi done', Math.round(performance.now()), 'ms');

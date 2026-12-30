@@ -6,7 +6,7 @@ import { Fn, property, vec4 } from 'three/tsl';
 import { details } from '@engine/render/detail.js';
 
 const RESULT = property('vec4', 'RESULT'), TYPES = { float: 'f32', int: 'i32', vec2: 'vec2<f32>', vec3: 'vec3<f32>', color: 'vec3<f32>', vec4: 'vec4<f32>', mat4: 'mat4x4<f32>' };
-const flat = (v) => (typeof v === 'number' ? v : v.isMatrix4 ? v.elements : v.toArray());
+const flat = (v) => (typeof v === 'number' || Array.isArray(v) ? v : v.isMatrix4 ? v.elements : v.toArray());
 /** A picture that stands for one that PixiJS 3D has: its name is what the code calls it. */
 export const stand = (name) => Object.assign(name === 'Sun' ? new THREE.Data3DTexture(new Uint8Array(32), 2, 2, 2) : new THREE.DataTexture(new Uint8Array(4), 1, 1), { name, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
 
@@ -20,7 +20,7 @@ export function extractPass(renderer, node, own = {}) {
   const clean = (text) => {
     for (const u of [...b.uniforms.fragment]) {
       const word = new RegExp(`\\b(?:render\\.|object\\.)?${u.name}\\b`, 'g'); if (!word.test(text)) continue; word.lastIndex = 0; const { node } = u;
-      if (node?.isTextureNode || u.type?.includes?.('exture')) { const map = node.value, name = map === details().detail ? 'Detail' : map.name; pictures[name] = map;
+      if (node?.isTextureNode || u.type?.includes?.('exture')) { const map = node.value, { detail, waves, heaps } = details(), name = map === detail ? 'Detail' : map === waves ? 'Waves' : map === heaps ? 'Heaps' : map.name; pictures[name] = map;
         text = text.replace(wgsl ? new RegExp(`textureSample(?:Level)?\\( ${u.name}, ${u.name}_sampler, `, 'g') : new RegExp(`texture(?:Lod)?\\( ${u.name}, `, 'g'), `see${name}( `); continue; }
       // Three.js gives the size of the picture no name, so it is known by that of the one drawn here.
       if (u.type === 'vec2' && node?.value?.x === 7 && node.value.y === 5) { text = text.replace(word, wgsl ? 'fx.uTarget' : 'uTarget'); continue; }
