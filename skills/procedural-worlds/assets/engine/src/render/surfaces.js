@@ -160,6 +160,8 @@ const DETAIL = {
 };
 /** The names that `surface` knows. */
 export const SURFACES = Object.keys(DETAIL);
+/** How wide the edges of a surface are rounded, in metres. */
+export const bevelOf = (name) => BEVEL[name] ?? 0.008;
 const LOOK = {
   metal: { metalness: 0.75, roughness: 0.5 },
   glass: { metalness: 0, roughness: 0.06 },
@@ -178,7 +180,7 @@ const on = Object.fromEntries([['p', 'vec3'], ['facing', 'vec3'], ['edges', 'vec
 /** Rounds the edges of boxes by a fixed width, whatever their size, and notes for each corner where on its part it is. */
 const shapeOf = (name) => (builder) => {
   const copy = builder.object.isInstancedMesh && referenceAttribute('instanceMatrix', 'mat4'), [x, y, z, at] = copy ? [0, 1, 2, 3].map((i) => copy[i].xyz) : [], size = (copy ? vec3(length(x), length(y), length(z)) : vec3(1)).toVar();
-  const bevel = attribute('bevel', 'vec4'), box = bevel.w.greaterThan(0.5); positionLocal.subAssign(bevel.xyz.mul(min(vec3(BEVEL[name] ?? 0.008), size.mul(0.3))).div(size));
+  const bevel = attribute('bevel', 'vec4'), box = bevel.w.greaterThan(0.5); positionLocal.subAssign(bevel.xyz.mul(min(vec3(bevelOf(name)), size.mul(0.3))).div(size));
   // The grain of wood runs along the longest side.
   const grain = (v) => (copy && (name === 'wood' || name === 'board') ? select(size.y.greaterThan(max(size.x, size.z)), v.yxz, select(size.z.greaterThan(size.x), v.zyx, v)) : v);
   on.facing.assign(grain(select(box, normalLocal, normalize(normalLocal.div(size))))); on.edges.assign(select(box, sub(0.5, abs(positionLocal)).mul(size), vec3(1)));

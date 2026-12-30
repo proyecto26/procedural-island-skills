@@ -7,7 +7,7 @@ const one = async (job) => {
   await p.goto(`http://localhost:5694/index.html?bake=1&quick=1&hour=22&wind=3&api=${job.api}&world=${job.world}&quality=${job.quality}${job.world === 'village' && job.quality === 'high' ? '&all=1' : ''}`, { waitUntil: 'commit' }); await Promise.race([stop, p.waitForFunction(() => window.DONE, null, { timeout: 85000 }).catch(() => said.push('not done'))]);
   Object.assign(job, await p.evaluate(() => ({ codes: window.CODES, clashes: window.CLASHES }))); for (const t of [...said, ...job.clashes.map((c) => `two codes for ${c}`)]) { bad++; console.log(job.api, job.world, job.quality, t.slice(0, 300)); } await p.close();
 };
-const queue = [...jobs]; await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await one(queue.shift()); })); await b.close();
+const queue = [...jobs]; await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); })); await b.close();
 for (const api of ['webgpu', 'webgl']) {
   const all = {}, held = {}; for (const { codes, world } of jobs.filter((j) => j.api === api)) for (const [id, code] of Object.entries(codes ?? {})) { if (all[id] && plain(all[id]) !== plain(code)) { bad++; console.log(api, world, 'differs from', held[id], id); } all[id] ??= code; held[id] ??= world; }
   const text = JSON.stringify(all); await writeFile(`${import.meta.dirname}/out/code-${api}.json`, text); console.log(api, Object.keys(all).length, 'codes', text.length, 'bytes');

@@ -162,15 +162,15 @@ const SWELL = [[0.5, 33, 0.15], [1.2, 20.5, 0.09], [-0.2, 12.4, 0.05], [2.1, 7.3
 /** What the sea hands from its corners to its pixels: the place, and the slope of the swell. */
 const place = varyingProperty('vec3', 'vSeaPlace'), lean = varyingProperty('vec2', 'vSeaLean');
 
-/** Where each corner of the sea lies in the world, with its swell. */
-const seaShape = (u) => Fn(() => {
+/** Where each corner of the sea lies in the world, with its swell; `after` makes what is wanted of it. */
+const seaShape = (u, after = (p) => p) => Fn(() => {
   const p = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz.toVar(), below = groundAt(u, p.xz).toVar(), slope = vec2(0).toVar(), y = float(0).toVar();
   for (const { x, z, speed, height } of SWELL) { const a = p.x.mul(x).add(p.z.mul(z)).sub(SHARED.uTime.mul(speed)).toVar(); y.addAssign(sin(a).mul(height)); slope.addAssign(vec2(x, z).mul(cos(a).mul(height))); }
   // The swell dies out over the shallows, so it never climbs the beach, and far away, where the mesh is too coarse for it. Where a river runs in, the sea lies still just under its surface.
   const still = below.z.oneMinus().toVar(), open = smoothstep(0.4, 5, p.y.sub(below.x)).mul(smoothstep(120, 420, distance(p.xz, u.uCenter)).oneMinus()).mul(still).toVar();
   // At the shore the water breathes instead: after each wave its edge runs up the sand and drains back.
   p.y.addAssign(y.mul(open).add(sin(surf(p.xz).sub(0.2).mul(6.2832)).mul(0.055).mul(ebb(6, 0.5, abs(below.y))).mul(still)).sub(below.z.mul(0.03)));
-  lean.assign(slope.mul(open)); place.assign(p); return p;
+  lean.assign(slope.mul(open)); place.assign(p); return after(p);
 })();
 
 /** Rings that run outwards from where a whale stirred the water, foam that dissolves, and the smooth water that the beat of its flukes leaves behind. Returns foam and smoothness, 0 to 1. */
@@ -310,7 +310,7 @@ export function createWater({ atmosphere, seaLevel = 0 }) {
     return { mesh: new THREE.Mesh(geometry, material), write: (behind) => { material.fragmentNode = fragment(u, behind, colours); material.needsUpdate = true; } };
   });
   const [sea, river] = parts.map(({ mesh }) => mesh), { full, simple } = sea.geometry.userData.ranges; let spray = null, known = null;
-  const surface = seaShape(u); sea.material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(surface, 1))); sea.userData.shape = surface; for (const { write } of parts) write(null);
+  sea.material.vertexNode = seaShape(u, (p) => cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1)))); sea.userData.shape = seaShape(u); for (const { write } of parts) write(null);
   sea.name = 'sea'; river.name = 'river'; sea.position.y = seaLevel; sea.frustumCulled = false; river.renderOrder = 1; river.visible = false;
   // Nobody sees single waves from high above.
   sea.userData.ranges = (camera) => ({ picture: camera.matrixWorld.elements[13] - seaLevel > 36 * camera.projectionMatrix.elements[5] ? simple : full });

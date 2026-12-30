@@ -7,8 +7,8 @@ const done = new WeakSet();
 export function softenEdges(renderer) {
   if (done.has(renderer)) return true; const { gl } = renderer;
   if (gl) {
-    const system = renderer.shader; if (typeof system?._setProgram !== 'function') return false; const set = system._setProgram; let on = false;
-    system._setProgram = function (program) { const soft = program.fragment.includes(SOFT); if (soft !== on) { on = soft; const now = renderer.gl; now[soft ? 'enable' : 'disable'](now.SAMPLE_ALPHA_TO_COVERAGE); } return set.call(this, program); };
+    const system = renderer.shader; if (typeof system?._setProgram !== 'function') return false; const set = system._setProgram; let on = false; const known = new WeakMap(), isSoft = (program) => { let is = known.get(program); if (is === undefined) known.set(program, is = program.fragment.includes(SOFT)); return is; };
+    system._setProgram = function (program) { const soft = isSoft(program); if (soft !== on) { on = soft; const now = renderer.gl; now[soft ? 'enable' : 'disable'](now.SAMPLE_ALPHA_TO_COVERAGE); } return set.call(this, program); };
     renderer.runners.contextChange.add({ contextChange() { on = false; } });
   } else {
     const system = renderer.pipeline, device = system?._gpu?.device; if (typeof system?._createPipeline !== 'function' || !device) return false; const make = system._createPipeline;

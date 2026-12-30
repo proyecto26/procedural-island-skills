@@ -11,6 +11,7 @@ import { lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
 import { airUniforms, createSky, createSurroundings } from '@engine/render/sky.js';
 import { createWater } from '@engine/render/water.js';
 import { details, SHARED } from '@engine/render/detail.js';
+import { bevelOf } from '@engine/render/surfaces.js';
 import { createCube } from './cube.js';
 import { IslandPass, stand } from './passes.js';
 import { createShade } from './shade.js';
@@ -95,11 +96,14 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
 
   /** The light from all around, as a cube texture that PixiJS 3D filters by itself. It has no strength of its own there, so that is in the picture. */
   const AROUND = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color(); let litFor = null, snap = false;
+  // PixiJS filters a new cube with 1024 looks for each of its pixels, and the wide shadows draw the whole island. While the hour goes on slowly, as in a game with days, both are only made again after STEP hours, not in every picture while somebody drags it, and once more when it stands still.
+  const STEP = 0.1; let last = null, since = 0;
   function light() {
-    if (litFor === atmosphere.hour) return; litFor = atmosphere.hour; surroundings.update(); eyes.strength.value = atmosphere.strength;
+    const { hour } = atmosphere, still = hour === last, far = Math.abs(hour - litFor); last = hour; since++; if (litFor === hour) return;
+    sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; eyes.strength.value = atmosphere.strength; const { x, y, z } = atmosphere.sunDirection, turn = (l) => { l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); }; turn(sun);
+    if (litFor !== null && !still && far < 1 && (far < STEP || since < 6)) return; litFor = hour; since = 0; surroundings.update();
     const old = view3d.environment; view3d.environment = createCube(renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient }); old?.destroy(true);
-    sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; const { x, y, z } = atmosphere.sunDirection;
-    for (const l of [sun, wide]) if (l) { l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); } if (wide) { wide.refreshShadows(); snap = true; }
+    if (wide) { turn(wide); wide.refreshShadows(); snap = true; }
   }
 
   // Materials.
@@ -134,6 +138,14 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
   const EDGE = leafCut('leafEdge', `/* ${SOFT} */ { ${wgsl ? 'let' : 'float'} wide = max( fwidth( baseTex.a ), 0.00001 ); alpha = smoothstep( 0.42 - wide * 0.5, 0.42 + wide * 0.5, baseTex.a ); if ( alpha <= 0.05 ) { discard; } }`, { end: 'finalColor = finalColor / alpha;' });
   /** PixiJS 3D throws shadows from front faces alone, so half of the leaves threw none. Here sheets do so from both sides and solid things from their backs, which keeps a lit face from shading itself. */
   const castState = (culling) => Object.assign(new State(), { depthTest: true, blend: false, culling, cullMode: culling ? (wgsl ? 'front' : 'back') : 'none' }), CAST = { sheet: { shadow: { state: castState(false) } }, solid: { shadow: { state: castState(true) } } };
+  // What a shadow is made of has no colour, so all solid parts share one material there, not one each: changing the program costs a browser with WebGL more than drawing does. Only the width of
+  // their round edges differs, and it comes with every copy, in the place of the tint. The sum is the one of `shapeOf` in surfaces.js.
+  const CASTERS = { sheet: {}, solid: {} }, casts = ({ key, transparent }, { attributes }) => String(key).startsWith('surface:') && !transparent && Boolean(attributes.bevel);
+  function casterOf({ side }) {
+    const kind = side !== THREE.FrontSide ? 'sheet' : 'solid', it = CASTERS[kind]; used.materials.add(it); if (surfaces.has(it)) return surfaces.get(it);
+    const edge = bitOf({ name: 'roundEdges', level: 'shape', attributes: { aBevel: 'float32x4' }, bindings: TINT, ...stage({ vertex: { beforeTransform: `{ ${wgsl ? 'let size =' : 'vec3 size ='} ${vec}( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ), length( modelMatrix[ 2 ].xyz ) ); position = vec4${wgsl ? '<f32>' : ''}( position.xyz - ${wgsl ? 'input.' : ''}aBevel.xyz * min( ${vec}( instance.tint.x ), size * 0.3 ) / size, 1.0 ); }` } }) });
+    return kept(it, new Material3D({ baseColor: 0xffffff, doubleSided: kind === 'sheet', passes: CAST[kind], extraBits: [edge], label: `island_shadow_${kind}` }), { used: [], fields: {} });
+  }
   function materialOf(source, geometry, { copies = false, instance, known, extraBits = [], set } = {}) {
     used.materials.add(source); if (surfaces.has(source)) return surfaces.get(source);
     const doubleSided = source.side !== THREE.FrontSide;
@@ -181,7 +193,7 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
   const rangesOf = (o) => o.userData.ranges?.(camera) ?? { picture: [o.geometry.drawRange.start, o.geometry.drawRange.count] }, same = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
   /** Copies of one shape in a batch. Those that throw a shadow are there twice: once for the picture, and once, in a simpler shape, for the shadow alone. */
   function copiesOf(o, batch, shadow, first) {
-    const { material: source } = o, size = o.instanceMatrix.count, made = materialOf(source, o.geometry, { copies: true }), floor = o.geometry.attributes.floorY?.array, bit = shadow ? RenderPassBit.SHADOW : source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE;
+    const { material: source } = o, size = o.instanceMatrix.count, plain = shadow && casts(source, o.geometry), made = plain ? casterOf(source) : materialOf(source, o.geometry, { copies: true }), width = plain ? bevelOf(source.name) : 0, floor = o.geometry.attributes.floorY?.array, bit = shadow ? RenderPassBit.SHADOW : source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE;
     let version = -1, colors = -1, shown = 0, shape = null; const { data, stride, offset } = batch.matrices, moved = new THREE.Matrix4(), still = o.matrixWorld.equals(moved);
     for (let i = 0; i < size; i++) { batch.setMaterialAt(first + i, made.material); batch.setVisibleAt(first + i, false); }
     return { o, first, size, shadow, batch, material: made.material, get shown() { return shown; }, get shape() { return shape; }, sync(visible) {
@@ -191,7 +203,7 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
         version = o.instanceMatrix.version; const { array } = o.instanceMatrix;
         for (let i = 0; i < size; i++) { const k = offset + (first + i) * stride; if (still) for (let c = 0; c < 16; c++) data[k + c] = array[i * 16 + c]; else moved.fromArray(array, i * 16).premultiply(o.matrixWorld).toArray(data, k); } batch.matrices.update(first, size);
       }
-      if ((o.instanceColor?.version ?? 0) !== colors) { colors = o.instanceColor?.version ?? 0; const c = o.instanceColor?.array; for (let i = 0; i < size; i++) batch.setInstanceDataAt(first + i, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0); }
+      if ((o.instanceColor?.version ?? 0) !== colors) { colors = o.instanceColor?.version ?? 0; const c = o.instanceColor?.array; for (let i = 0; i < size; i++) if (plain) batch.setInstanceDataAt(first + i, 'tint', width, 0, 0, 0); else batch.setInstanceDataAt(first + i, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0); }
       for (; shown < count; shown++) batch.setVisibleAt(first + shown, true); while (shown > count) batch.setVisibleAt(first + --shown, false);
     } };
   }
@@ -266,8 +278,8 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
   }
   const dome = materialOf(Object.assign(sky.mesh.material, { key: 'sky' }), sky.mesh.geometry), heaven = new Mesh3D({ geometry: shapeOf(sky.mesh.geometry), material: dome.material, castShadow: false, receiveShadow: false }); heaven.scale.set(400); view3d.root.addChild(heaven);
 
-  function clear() { for (const t of things) t.destroy?.(); things = []; for (const b of batches) b.destroy(); batches = []; }
-  let batches = [];
+  function clear() { for (const t of things) t.destroy?.(); things = []; for (const b of batches) b.destroy(); batches = []; rests = []; }
+  let batches = [], rests = [];
   /** Shows a world from generateWorld and its objects from buildWorld, in the place of the last one, which the caller disposes of. */
   function show(next, nextView) {
     clear(); world = next; view = nextView; for (const set of Object.values(used)) set.clear();
@@ -281,9 +293,11 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
       else if (o.geometry.isInstancedBufferGeometry) { if (o.geometry.instanceCount) things.push(puffsOf(o, false)); } else things.push(meshOf(o));
     });
     if (view.whale) things.push(puffsOf(view.whale.spray, true)); for (const o of water.group.children) if (['sea', 'river'].includes(o.name) && o.visible) things.push(waterOf(o));
-    for (const shadow of [false, true]) {
-      const list = copies.filter((o) => !shadow || o.castShadow || o.name.includes('|')), size = list.reduce((n, o) => n + o.instanceMatrix.count, 0); if (!size) continue;
-      const batch = new BatchedMesh3D({ size, cull: 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }); batches.push(batch); let first = 0; for (const o of list) { things.push(copiesOf(o, batch, shadow, first)); first += o.instanceMatrix.count; } view3d.root.addChild(batch);
+    // PixiJS looks at every copy of a batch in every pass, also at the hidden ones. What covers the ground is most of them and none of it shows from afar, so it has a batch of its own, which then rests.
+    const covers = (o) => String(o.material.key).startsWith('cover');
+    for (const [shadow, pick] of [[false, (o) => !covers(o)], [false, covers], [true, (o) => o.castShadow || o.name.includes('|')]]) {
+      const list = copies.filter(pick), size = list.reduce((n, o) => n + o.instanceMatrix.count, 0); if (!size) continue;
+      const batch = new BatchedMesh3D({ size, cull: 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }); batches.push(batch); let first = 0; const from = things.length; for (const o of list) { things.push(copiesOf(o, batch, shadow, first)); first += o.instanceMatrix.count; } const parts = things.slice(from); rests.push(() => { batch.visible = parts.some((t) => t.shown); }); view3d.root.addChild(batch);
     }
     stats.copies = copies.reduce((n, o) => n + o.instanceMatrix.count, 0); stats.batches = batches.length;
     if (wide) { const { radius: r } = world, s = r * 1.3; wide.shadow.bounds = new Box(new Vector3(-s, -12, -s), new Vector3(s, 60, s)); wide.refreshShadows(); snap = true; }
@@ -319,7 +333,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
       const { x, y, z } = atmosphere.sunDirection, flat = Math.max(0.01, Math.hypot(x, z)), r = reach / 1.1, side = (r * flat * 2) / (Math.abs(x) + Math.abs(z) || 0.01), high = (r * 2 * (1 - Math.abs(y))) / flat;
       sun.shadow.bounds = Box.fromCenterSize(new Vector3(target.x - x * reach * 2, target.y - y * reach * 2, target.z - z * reach * 2), new Vector3(side, high, side));
       burning.value = 0; if (atmosphere.night > 0.05) { const lit = lampsInSight(view.lights, camera, Q.lamps); lit.forEach((l, i) => lampList[i].fromArray(l)); burning.value = lit.length; }
-      all.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); for (const t of things) t.sync(all.has(t.o));
+      all.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); for (const t of things) t.sync(all.has(t.o)); for (const rest of rests) rest();
       dome.drawn = clock; for (const s of surfaces.values()) if (s.drawn === clock) s.refresh();
       // What swims about is left out of the picture that the sun has of the whole island: that one is only taken now and then.
       snap = false;

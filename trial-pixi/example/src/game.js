@@ -20,6 +20,6 @@ function step(passed) {
   islands.update(passed); const { position: p } = islands.walker;
   for (const c of coins) if (c.mesh.visible && Math.hypot(c.x - p.x, c.z - p.z) < 1) { c.mesh.visible = false; score.text = `${++have} / 5`; }
 }
-Object.assign(window, { GAME: { app, islands, coins, step, get have() { return have; } } });
+Object.assign(window, { GAME: { createIslands, app, islands, coins, step, get have() { return have; } } });
 if (!ask.has('still')) { let last = performance.now(); app.ticker.add(() => { const now = performance.now(); step(Math.min((now - last) / 1000, 0.1)); last = now; }); app.ticker.start(); }
 window.READY = true;

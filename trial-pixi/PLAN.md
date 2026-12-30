@@ -10,30 +10,41 @@ Rules: native objects, materials, lights and shadows of each engine. Only the pa
 
 - The engine (`skills/procedural-worlds/assets/engine/src`) makes three.js objects with TSL materials. Materials name their values in `userData.values`.
 - `src/island.js` mirrors them in PixiJS: meshes, batches (`BatchedMesh3D`), materials (`Material3D` with shader bits, `src/shade.js`), lights, shadows, passes, whale, spray and petals. `src/app.js` is the app: orbit, walk, whale, hour, wind, islands, quality.
-- `src/extract.js`, `src/passes.js`, `src/code.js`: translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders.
-- `bake.mjs` writes the translated code of four islands in three qualities to `out/code-<api>.json` (79 pieces for each API). `build.mjs` makes bundles (`app.html`, `pixi.html`) in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
-- `src/smallbuffers.js`: PixiJS 3D 0.2.1 keeps all materials in one uniform buffer, which costs 2.5 times the frame with WebGL on a Mac. This gives each its own, through internals of that version; with another it steps aside.
+- `src/pixi.js` is what a game gets: `createIslands(app, { recipe, seed, quality, hour, wind, codes })`. `build.mjs package` writes it to `out/package` with the two files of shaders; `pixi.js` and `@pixi/3d` are peers. `example/` is a small game made with it, built outside this repo.
+- `src/extract.js`, `src/passes.js`, `src/code.js` translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders. `bake.mjs` writes 86 pieces for each API to `out/code-<api>.json`: every surface, outdoors and in rooms, whatever the seed. `build.mjs` makes bundles in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
+- Two files reach into PixiJS 3D 0.2.1 and step aside with another version: `src/smallbuffers.js` (a small uniform buffer for each material, as one large one costs 2.5 times the frame with WebGL on a Mac) and `src/edges.js` (alpha to coverage, for the edges of leaves).
 - PixiJS chooses WebGPU, or WebGL 2 where there is none; the page reads the API from the renderer that was opened.
 
-## What has been checked so far (2026-12-30, Mac M2 Max, 1200×720)
+## Tools
 
-Limits: PSNR at least 26 dB after shrinking by 4, mean colour of each of 40 regions within 8 on average and none beyond 16, of 255. `compare.mjs` ends with 1 beyond them.
+Each ends with 1 when something is wrong. `run.sh` starts the server they need.
 
-| Check | Result | What it does not show |
+| Tool | What it proves |
+|---|---|
+| `check.mjs [part/parts] [name …]` | The release check: 92 cases from a fixed list. 30 views in both APIs compare the *baked* bundle with three.js, each in a page of its own; 12 faults made on purpose must be found in both; six other seeds of each world must show. A case that is late or missing is a failure. It writes the result with the SHA-256 of the files it tested. |
+| `play.mjs`, `life.mjs` | The app as a person uses it; fingers, sizes of the window, quality, and a graphics card that gives up: one new start with WebGL 2, never a second |
+| `leaks.mjs` | Ten rounds through the islands: objects and bytes on the graphics card and the heap are what they were after the second |
+| `speed.mjs` | Against three.js in short blocks that take turns, without the limit of the screen, and late frames at 60 Hz; also as the day goes on |
+| `game.mjs <folder>` | The small game made with the package |
+
+Limits of a picture, after shrinking by 4: PSNR at least 36 dB; mean colour of 40 regions within 2.5 of 255 on average and none beyond 9; no square of 24 pixels beyond 20. They come from the fault that was hardest to find: beams of sun without shade, a real mistake that the first limits (26 dB, 8, 16) let pass.
+
+## What has been checked (2026-12-30, Mac M2 Max, 1200×720)
+
+- `check.mjs`: 92 of 92, all faults found; 17 cases came late while other work kept the computer busy, and passed when repeated. `play.mjs`, `life.mjs`, `leaks.mjs`, `game.mjs`: ok in both APIs.
+- three.js after the changes in the engine: equal in the sea and at night, elsewhere at most 75 pixels of 864,000 by 1 of 255.
+- Speed, times what three.js takes, without the limit of the screen (street / far / whale):
+
+| | standing still | as the day goes on |
 |---|---|---|
-| Village, WebGPU: street, far, inside, window, shore, whale, land, blow, night, wind 3, low and medium | all within limits, 34 to 51 dB | one seed |
-| The same with WebGL, but for low and medium | all within limits, 34 to 43 dB | |
-| Town, alpine, volcanic: far and street, by day or at night, both APIs; seeds 99 and 1234 | all within limits, 34 to 43 dB | not inside, not every hour |
-| In motion: 60 frames on foot while 8 hours go by, then the picture of a page just opened | six views within limits, 35 to 39 dB | the pictures on the way are not compared |
-| Faults on purpose: no shadows, whale, leaves, haze, lamps; wrong hour; 3 s late | all seven found | |
-| The app with PixiJS only (`play.mjs`): whale, walk, inside, Escape, night, wind, six changes of island, seed, window size | no error of page or graphics card; WebGPU high and medium, WebGL high and low | loss of the device, touch |
-| Six changes of island | shapes, materials, pictures and things do not pile up | memory of the graphics card |
-| Engine tests | 429 pass | none runs PixiJS |
-| three.js's picture against `main`, six views | WebGPU: at most 75 pixels differ, by 1 of 255. WebGL: shore 8,292 pixels, 232 of them by more than 2; volcanic 1,390 and 9 | not equal byte for byte |
-| Time of a frame, PixiJS / three.js | WebGPU street 14.2 / 13.7 ms, far 11.5 / 15.7. WebGL street 16.5 / 15.5, far 17.1 / 13.7 | 40 frames, one computer |
-| Memory of the app | 130 MB of objects, 278 MB of buffers | of the page only |
-| Android, Galaxy Note 9 | measured before the last changes: 1.1 GB, 5 fps in full, 11 to 23 lighter | must be measured again |
-| iPad | nothing yet | waiting for Remote Automation |
+| WebGPU | 0.98 / **1.34** / 1.05 | 0.40 / 0.57 / 0.45 |
+| WebGL | 1.24 / **1.55** / 1.14 | 0.85 / 0.88 / 0.51 |
+
+  Measured before the ground cover got a batch of its own, which halves the search through hidden copies in the far view (4.3 to 2.0 ms with WebGL): to be repeated on a quiet computer.
+  Open: the far view is over the limit of 1.3 in both, and with WebGL the street, the far view and the whale have more late frames than three.js. While the day goes on, the light from around is made again
+  about once a second, and that frame takes 22 to 137 ms.
+- What made it slow and is mended: a program of its own for the shadow of every surface (52, now one for each kind of solid part), a search through the whole shader at each change of program, and the light from around made again in every frame.
+- Not measured yet: three.js on the Note 9, and the iPad.
 
 ## What three.js does today and PixiJS must do too
 
@@ -81,14 +92,8 @@ References: three.js pictures from `main` at `db8d61e`, built once from a separa
 
 Babylon.js starts after step 7.
 
-## Answers to the second review
+## Answers to the reviews
 
-1. *State for the mirror.* The model tells it: `userData.ranges(camera)` for levels of detail, `version` of matrices and colours, `material.userData.values`.
-2. *Spray.* Not a batch: one dynamic `Mesh3D`, drawn in the pass of the water.
-3. *Package.* Two entry points: `core` (generator, model, walking; three.js's core only) and `pixi` (`createIsland`, with `@pixi/3d` and `pixi.js` as peers). The code of the shaders is an asset that the host names by URL. The proof is a small game outside the repo that installs the packed file; its bundle must not hold three.js's renderer. **Still to do.**
-4. *Qualities.* Mirror, lamps and passes are baked for each.
-5. *Ownership.* One island at a time, for the engine has one clock. `show` replaces it and frees the last one; `dispose` frees all. A second `createIsland` before `dispose` must throw. **The last is still to do.**
-6. *Translation.* Versions of three.js and `@pixi/3d` are pinned exactly; unknown patterns make baking fail.
-7. *Hour that goes on.* Its own speed test. **Still to do.**
-8. *Place of the camera.* Outside: above ground and in no house. Inside: within the room.
-9. *Camera.* That of `createIsland` (three.js's) is the one to move; PixiJS's follows. *Slots:* all copies have one for good, so no pool can run out. *Wind:* `view.wind`. *Whale:* `view.whale.pose`.
+Second review: a second `createIsland` on one renderer throws; the package has its proof outside the repo; the hour that goes on is part of `speed.mjs`. Slots: all copies have one for good, so no pool can run out.
+
+Third review: 1. *Missing cases, untested bundle*: `check.mjs`. 2. *three.js unchanged*: the pixels that differed with WebGL were ours: the swell had been split from its projection, which rounds differently. It is whole again. 3. *Motion shares the model*: each engine replays the seconds before a picture in its own page, and frozen bones, still spray and a shut door are faults that must be found. 4. *Limits*: tighter, see above. 5. *Speed*, 6. *Memory*, 7. *Touch, quality, size, loss of the device*: `speed.mjs`, `leaks.mjs`, `life.mjs`.
