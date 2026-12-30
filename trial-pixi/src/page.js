@@ -32,13 +32,14 @@ async function reference() {
   scene.environment = surroundings.texture; scene.environmentIntensity = atmosphere.ambient;
   water.setGround({ texture: view.groundMap, size: world.field.size, seabed: -9, river: view.river, whale: view.whale }); pipeline.setWorld({ root: view.root, radius: world.radius * 1.3, lights: view.lights });
   pipeline.uniforms.blur.value = 0; pipeline.setSize(W, H); water.update(time); sky.mesh.position.copy(camera.position); for (let i = 0; i < 3; i++) { pipeline.render(scene, camera, water); await new Promise(requestAnimationFrame); }
+  if (params.has('fps')) { const n = 120, t0 = performance.now(); for (let i = 0; i < n; i++) { pipeline.render(scene, camera, water); await new Promise(requestAnimationFrame); } log('three frames', n, 'mean', ((performance.now() - t0) / n).toFixed(1), 'ms'); }
   window.SKY = sky; scene.remove(view.root);
 }
 if (!params.has('quick')) await reference(); else { const s = createSky(atmosphere); s.mesh.position.copy(camera.position); window.SKY = s; }
 log('three.js done', Math.round(performance.now()), 'ms');
 
 // 2. The same island in objects of PixiJS 3D.
-const app = new Application(); await app.init({ width: W, height: H, preference: api, antialias: true, backgroundColor: 0x88aacc, preserveDrawingBuffer: true }); app.canvas.id = 'pixi'; document.body.append(app.canvas); app.ticker.stop();
+const app = new Application(); await app.init({ width: W, height: H, preference: api, antialias: !params.has('noaa'), backgroundColor: 0x88aacc, preserveDrawingBuffer: true }); app.canvas.id = 'pixi'; document.body.append(app.canvas); app.ticker.stop();
 const { Material3D, FlatMaterial, Geometry3D, Mesh3D, BatchedMesh3D, View3D, DirectionalLight, RenderPassBit, Matrix4, Box, Vector3 } = P3;
 const { ShadedRenderPass, Pass3D } = P3;
 const texture = (map) => map.isPixi ??= (() => { let { data } = map.image; const { width, height } = map.image, half = data instanceof Uint16Array; if (!half) { data = data.slice(); for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) data[i + c] = data[i + c] * data[i + 3] / 255; } return new Texture({ source: new BufferImageSource({ resource: data, width, height, format: half ? 'rgba16float' : map.colorSpace === THREE.SRGBColorSpace ? 'rgba8unorm' : 'rgba8unorm', alphaMode: half ? 'no-premultiply-alpha' : 'premultiplied-alpha', autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear', addressMode: map.wrapS === THREE.RepeatWrapping ? 'repeat' : 'clamp-to-edge', maxAnisotropy: 8 }) }); })();
@@ -90,9 +91,9 @@ async function nativeEnvironment(size = 64) {
   }
   target.dispose(); return CubeTexture.from({ faces, label: 'surroundings' });
 }
-const view3d = new View3D({ width: W, height: H, shadowQuality: 'ultra', toneMapping: 'none', passes: [new WaterPass(), new Light3D(), new BloomEffect({ intensity: 0.12, radius: 0.6 }), new Finish()], environment: await nativeEnvironment() }); app.stage.addChild(view3d);
+const view3d = new View3D({ width: W, height: H, shadowQuality: params.get('shadow') ?? 'ultra', toneMapping: 'none', passes: params.has('nopass') ? [new WaterPass()] : [new WaterPass(), new Light3D(), new BloomEffect({ intensity: 0.12, radius: 0.6 }), new Finish()], environment: await nativeEnvironment() }); app.stage.addChild(view3d);
 view3d.camera.fov = 36; view3d.camera.near = 0.3; view3d.camera.far = 5500; view3d.camera.position.set(...from); view3d.camera.lookAt({ x: to[0], y: to[1], z: to[2] });
-const sun = new DirectionalLight({ color: srgb(atmosphere.sunColor), intensity: atmosphere.strength, castShadow: true, shadow: { cascades: 3, maxDistance: 160 } }); sun.position.set(...atmosphere.sunDirection.toArray().map((v) => v * 100)); sun.lookAt({ x: 0, y: 0, z: 0 }); view3d.root.addChild(sun);
+const sun = new DirectionalLight({ color: srgb(atmosphere.sunColor), intensity: atmosphere.strength, castShadow: !params.has('noshadow'), shadow: params.has('cascades') ? { cascades: 3, maxDistance: 160, ...(params.has('rate') && { update: params.get('rate').split('-').map(Number) }) } : { bounds: Box.fromCenterSize(new Vector3(...to), Number(params.get('box') ?? 120)) } }); sun.position.set(...atmosphere.sunDirection.toArray().map((v) => v * 100)); sun.lookAt({ x: 0, y: 0, z: 0 }); view3d.root.addChild(sun);
 
 const LIVE = new Map([[SHARED.uTime, 'TIME'], [SHARED.uNight, 'uNight']]), VALUES = { uNight: () => SHARED.uNight.value };
 const surfaces = new Map(), fresh = [];
@@ -180,9 +181,9 @@ function nativeGeometry(g, range) {
   const box = new THREE.Box3().setFromArray(attributes.aPosition.buffer.data).expandByScalar(0.3), made = new Geometry3D({ attributes, indices: own, bounds3D: new Box(new Vector3(...box.min), new Vector3(...box.max)) }); shapesOf.set(key, made); return made;
 }
 const reach = Number(params.get('reach') ?? 60), only = params.get('only')?.split(','), counts = { batches: 0, copies: 0, skipped: {} }, m = new Matrix4();
-const meshes = []; view.root.updateMatrixWorld(true); view.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+const together = []; counts.placed = 0; const meshes = []; view.root.updateMatrixWorld(true); view.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
 for (const o of meshes) {
-  const { material: source } = o, kind = source.key ?? source.type; if (only && !only.some((n) => `${o.name}|${kind}`.includes(n))) continue;
+  const { material: source } = o, kind = source.key ?? source.type; if (only && !only.some((n) => `${o.name}|${kind}`.includes(n))) continue; if (params.get('skip')?.split(',').some((n) => `${o.name}|${kind}`.includes(n))) continue;
   if (o.geometry.isInstancedBufferGeometry && source.userData.shape && o.visible) { await puffs(o); continue; }
   if ((source.fragmentNode && (source.transparent || (o.isInstancedMesh && o.name !== 'horizon'))) || source.isSpriteNodeMaterial || !source.isNodeMaterial || !o.geometry.attributes.normal) { counts.skipped[`${o.name || o.parent?.name}:${kind}`] = (counts.skipped[`${o.name || o.parent?.name}:${kind}`] ?? 0) + 1; continue; }
   let seen = true; for (let q = o; q; q = q.parent) seen &&= q.visible;
@@ -190,16 +191,27 @@ for (const o of meshes) {
   if (/^cover|fallen|ferns|rocks/.test(kind + o.name) || source.look) { if (o.isInstancedMesh && !o.boundingSphere) o.computeBoundingSphere(); const s = (o.isInstancedMesh ? o : o.geometry).boundingSphere; if (o.isInstancedMesh && s && s.center.clone().applyMatrix4(o.matrixWorld).distanceTo(camera.position) - s.radius > reach) continue; }
   try {
     o.onBeforeRender(renderer, scene, camera, o.geometry, source);
-    const material = await nativeMaterial(source, o.geometry, Boolean(o.isInstancedMesh)), { start, count } = o.geometry.drawRange, whole = (o.geometry.index ?? o.geometry.attributes.position).count, geometry = nativeGeometry(o.geometry, [start, Math.min(count, whole - start)]);
-    if (o.isInstancedMesh) {
-      const batch = new BatchedMesh3D({ size: o.count, cull: 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }), floor = o.geometry.attributes.floorY?.array, world4 = new THREE.Matrix4();
-      for (let i = 0; i < o.count; i++) { world4.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld); batch.setGeometryAt(i, geometry); batch.setMaterialAt(i, material); batch.setMatrixAt(i, m.set ? toPixi(world4) : world4); const c = o.instanceColor?.array; batch.setInstanceDataAt(i, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0); batch.setPassesAt(i, source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE | (o.castShadow ? RenderPassBit.SHADOW : 0)); }
-      view3d.root.addChild(batch); counts.batches++; counts.copies += o.count;
+    const t0 = performance.now();
+    const material = await nativeMaterial(source, o.geometry, Boolean(o.isInstancedMesh)), { start, count } = o.geometry.drawRange, whole = (o.geometry.index ?? o.geometry.attributes.position).count, geometry = nativeGeometry(o.geometry, [start, Math.min(count, whole - start)]); counts.making = (counts.making ?? 0) + performance.now() - t0; counts.materials = surfaces.size;
+    { const tris = (o.geometry.index ?? o.geometry.attributes.position).count / 3 * (o.isInstancedMesh ? o.count : 1), k = `${o.castShadow ? 'cast' : 'plain'}:${String(kind).split(':')[0]}:${String(kind).split(':')[1] ?? o.name}`; (counts.tris ??= {})[k] = Math.round(((counts.tris[k] ?? 0) + tris) / 100) * 100; }
+    if (o.isInstancedMesh) { together.push({ o, source, geometry, material }); counts.copies += o.count;
     } else { view3d.root.addChild(new Mesh3D({ geometry, material, castShadow: o.castShadow, receiveShadow: true })); counts.batches++; }
   } catch (e) { log('FAIL', o.name, kind, e.message); }
 }
+// Every copy of every part goes into a few batches of PixiJS 3D, each of which holds many shapes and materials: a batch costs time, a copy hardly any.
+{ const SIZE = Number(params.get('batch') ?? 60000), world4 = new THREE.Matrix4(); let batch = null, at = 0, room = 0;
+  for (const { o, source, geometry, material } of together) {
+    const floor = o.geometry.attributes.floorY?.array, c = o.instanceColor?.array;
+    for (let i = 0; i < o.count; i++) {
+      if (at === room) { room = Math.min(SIZE, counts.copies - counts.placed); batch = new BatchedMesh3D({ size: room, cull: params.get('cull') ?? 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }); at = 0; view3d.root.addChild(batch); counts.batches++; }
+      world4.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld); batch.setGeometryAt(at, geometry); batch.setMaterialAt(at, material); batch.setMatrixAt(at, toPixi(world4)); batch.setInstanceDataAt(at, 'tint', c ? c[i * 3] : 1, c ? c[i * 3 + 1] : 1, c ? c[i * 3 + 2] : 1, floor?.[i] ?? 0);
+      batch.setPassesAt(at, source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE | (o.castShadow ? RenderPassBit.SHADOW : 0)); at++; counts.placed++;
+    }
+  }
+}
 function toPixi(a) { const r = new Matrix4(); if (r.fromArray) r.fromArray(a.elements); else if (r.elements) r.elements.set(a.elements); else r.copyFrom(a.elements); return r; }
 if (!only || only.includes('sky')) try { const s = window.SKY.mesh, mat = await nativeMaterial(Object.assign(s.material, { key: 'sky' }), s.geometry, false); const dome = new Mesh3D({ geometry: nativeGeometry(s.geometry, [0, (s.geometry.index ?? s.geometry.attributes.position).count]), material: mat, castShadow: false, receiveShadow: false }); dome.position.set(...from); dome.scale.set(400); view3d.root.addChild(dome); } catch (e) { log('FAIL sky', e.message); }
+{ const t = Object.entries(counts.tris ?? {}).sort((a, b) => b[1] - a[1]), sum = (w) => t.filter(([k]) => k.startsWith(w)).reduce((n, [, v]) => n + v, 0); log('triangles: cast', sum('cast'), 'plain', sum('plain')); for (let i = 0; i < 14 && i < t.length; i += 7) log('most', t.slice(i, i + 7).map(([k, v]) => `${k}=${v}`).join(' ')); delete counts.tris; }
 log(JSON.stringify(counts), Math.round(performance.now()), 'ms');
 // 3. Sea and river: the code of the engine, in a material of PixiJS 3D and with its shadows.
 if (!only || only.includes('water')) {
@@ -237,5 +249,6 @@ if (params.has('guest')) {
   const d = new THREE.Vector3(...to).sub(camera.position).setY(0).normalize(), side = new THREE.Vector3(-d.z, 0, d.x), place = (a, s) => { const x = from[0] + d.x * a + side.x * s, z = from[2] + d.z * a + side.z * s; return { x, y: world.field.heightAt(x, z), z }; }, a = place(9.6, 1.5), t = place(9.9, -0.4);
   view3d.root.addChild(new Mesh3D({ geometry: new P3.CapsuleGeometry({ radius: 0.32, height: 1.75 }), material: new Material3D({ baseColor: 0xd9382f, roughness: 0.45 }), position: { ...a, y: a.y + 0.88 } }), new P3.PointLight({ color: 0xff8a30, intensity: 60, range: 9, position: { ...t, y: t.y + 1.3 } }), new Mesh3D({ geometry: new P3.SphereGeometry({ radius: 0.12 }), material: new Material3D({ baseColor: 0xff9040, emissive: { color: 0xff8a30, strength: 6 } }), position: { ...t, y: t.y + 1.3 }, castShadow: false }));
 }
-try { for (let i = 0; i < 4; i++) { app.render(); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { log('RENDER', e.stack.slice(0, 1500)); }
+try { for (let i = 0; i < 4; i++) { const t0 = performance.now(); app.render(); log('frame', i, Math.round(performance.now() - t0), 'ms'); await new Promise((r) => setTimeout(r, 60)); } } catch (e) { log('RENDER', e.stack.slice(0, 1500)); }
+if (params.has('fps')) { const n = 240, times = []; let last = performance.now(); for (let i = 0; i < n; i++) { if (!params.has('still')) for (const f of fresh) f(); app.render(); await new Promise(requestAnimationFrame); const now = performance.now(); times.push(now - last); last = now; } const late = times.slice(120).sort((a, b) => a - b); log('frames: first second', times.slice(0, 60).reduce((a, b) => a + b, 0).toFixed(0), 'ms; later median', late[60].toFixed(1), 'ms, 95%', late[114].toFixed(1), 'ms, worst', late[119].toFixed(1), 'ms; slow at', times.map((t, k) => (t > 40 ? `${k}:${t.toFixed(0)}` : '')).filter(Boolean).join(' ')); }
 window.APP = app; window.view3d = view3d; window.DONE = true; log('pixi done', Math.round(performance.now()), 'ms');
