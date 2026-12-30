@@ -31,7 +31,7 @@ const literal = (value, wgsl) => {
 };
 
 /** `live` maps nodes to names of fields that change; what is not in it is written into the code as it is now. */
-export async function extract(renderer, source, geometry, { live, copies = true, known = new Map() }) {
+export function extract(renderer, source, geometry, { live, copies = true, known = new Map() }) {
   const wgsl = Boolean(renderer.backend.isWebGPUBackend), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), probe = new Probe(source);
   const mesh = copies ? new THREE.InstancedMesh(geometry, probe, 2000) : new THREE.Mesh(geometry, probe); mesh.frustumCulled = false; if (copies) mesh.count = 1; scene.add(mesh); Probe.builder = null;
   const target = new THREE.RenderTarget(7, 5); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null);
@@ -49,14 +49,14 @@ export async function extract(renderer, source, geometry, { live, copies = true,
         continue; }
       if (u.type === 'uint') { text = text.replace(word, `${Number(u.node?.value ?? u.value)}u`); continue; }
       const field = live.get(u.node) ?? (u.name === 'cameraPosition' ? 'EYE' : null);
-      if (field === 'TIME') text = text.replace(word, wgsl ? 'global.uTime' : 'uTime');
-      else if (field === 'EYE') text = text.replace(word, wgsl ? 'camera.uCameraPosition' : 'uCameraPosition');
+      if (field === 'EYE') text = text.replace(word, wgsl ? 'camera.uCameraPosition' : 'uCameraPosition');
       else if (field) { used.add(field); text = text.replace(word, `material.${field}`); }
       else if ((stage === 'fragment' || source.sighted) && u.name === 'cameraViewMatrix') text = text.replace(word, wgsl ? 'camera.uViewMatrix' : 'uViewMatrix');
       else if (stage === 'fragment' && u.name === 'cameraProjectionMatrix') text = text.replace(word, wgsl ? 'camera.uProjectionMatrix' : 'uProjectionMatrix');
       else if (u.type === 'vec2' && u.node?.value?.x === 7 && u.node.value.y === 5) text = text.replace(word, wgsl ? 'camera.uFrameSize' : 'uFrameSize');
       else if (u.node?.array || u.node?.isBufferNode) { const list = u.node.array ?? [], at = `${u.name}`; const words = list.map((_, i) => { const n = `list_${at}_${i}`.replace(/\W/g, '_'); fields[n] = { type: 'vec4<f32>', node: u.node, i }; return `material.${n}`; });  helpers.add(wgsl ? `var<private> LIST: array<vec4<f32>, ${list.length}>;` : `vec4 LIST[${list.length}];`); prepare = wgsl ? `LIST = array<vec4<f32>, ${list.length}>( ${words} );\n` : `${words.map((v, i) => `LIST[${i}] = ${v};`).join(' ')}\n`; text = text.replace(new RegExp(`\\b(?:object\\.)?${u.name}(?:\\.value)?`, 'g'), 'LIST'); }
       else if (/^camera\w*Matrix$/.test(u.name) || u.type === 'mat4') text = text.replace(word, unit);
+      else if (u.type === 'mat3') text = text.replace(word, wgsl ? 'mat3x3<f32>( 1.0,0.0,0.0, 0.0,1.0,0.0, 0.0,0.0,1.0 )' : 'mat3( 1.0 )');
       else if (u.node?.isUniformNode && TYPES[u.type] && !/^(render|object|frame)$/.test(u.name) && u.node.groupNode?.name !== 'object') { const n = `u${u.node.id}`; fields[n] = { type: TYPES[u.type], node: u.node }; text = text.replace(word, `material.${n}`); }
       else { const v = literal(u.node?.value ?? u.value, wgsl); if (v === null) { console.warn(source.name, 'uniform?', u.name, u.type); continue; } text = text.replace(word, u.type === 'bool' || /bool/.test(text.slice(text.search(word) - 8, text.search(word))) ? String(v).startsWith('0') || v === 'false' ? (wgsl ? 'false' : 'false') : 'true' : v); }
     }
@@ -84,7 +84,7 @@ export async function extract(renderer, source, geometry, { live, copies = true,
   const moved = Boolean(source.positionNode), one = (re) => { shape = shape.replace(re, ''); };
   if (moved) { one(/\n\s*(?:normalLocal|normalViewGeometry|modelViewMatrix|VERTEX_\w+) = [^\n]*;/g); }
   const attributes = {};
-  const own = Object.entries(geometry.attributes).filter(([name, a]) => !['position', 'normal', 'uv', 'color'].includes(name) && !a.isInstancedBufferAttribute);
+  const own = Object.entries(geometry.attributes).filter(([name, a]) => !['position', 'normal', 'uv', 'color'].includes(name) && (geometry.isInstancedBufferGeometry || !a.isInstancedBufferAttribute));
   const attribute = (text) => { for (const [name, a] of own) { const re = new RegExp(`(?<![.\\w])${name}\\b`, 'g'), word = attributeName(name); if (re.test(text)) { attributes[word] = ['float32', 'float32x2', 'float32x3', 'float32x4'][a.itemSize - 1]; text = text.replace(re, wgsl ? `input.${word}` : word); } } return text; };
   shape = shape.replace(new RegExp(`${wgsl ? 'mat4x4<f32>' : 'mat4'}\\( (?:nodeAttribute\\d+, ){3}nodeAttribute\\d+ \\)`, 'g'), 'modelMatrix').replace(/(?<![.\w])position\b(?!\.)/g, 'position.xyz').replace(/\bfloorY\b/g, 'instance.tint.w').replace(/varyings\.(\w+)/g, 'output.$1');
   shape = attribute(clean('vertex', shape)); if (moved) shape += wgsl ? '\nlet away = positionLocal - modelMatrix[3].xyz;\nposition = vec4<f32>( dot( away, modelMatrix[0].xyz ) / dot( modelMatrix[0].xyz, modelMatrix[0].xyz ), dot( away, modelMatrix[1].xyz ) / dot( modelMatrix[1].xyz, modelMatrix[1].xyz ), dot( away, modelMatrix[2].xyz ) / dot( modelMatrix[2].xyz, modelMatrix[2].xyz ), 1.0 );' : '\nvec3 away = positionLocal - modelMatrix[3].xyz;\nposition = vec4( dot( away, modelMatrix[0].xyz ) / dot( modelMatrix[0].xyz, modelMatrix[0].xyz ), dot( away, modelMatrix[1].xyz ) / dot( modelMatrix[1].xyz, modelMatrix[1].xyz ), dot( away, modelMatrix[2].xyz ) / dot( modelMatrix[2].xyz, modelMatrix[2].xyz ), 1.0 );';

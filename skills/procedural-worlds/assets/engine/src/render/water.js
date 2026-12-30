@@ -313,7 +313,8 @@ export function createWater({ atmosphere, seaLevel = 0 }) {
   const surface = seaShape(u); sea.material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(surface, 1))); sea.userData.shape = surface; for (const { write } of parts) write(null);
   sea.name = 'sea'; river.name = 'river'; sea.position.y = seaLevel; sea.frustumCulled = false; river.renderOrder = 1; river.visible = false;
   // Nobody sees single waves from high above.
-  sea.onBeforeRender = (_, scene, camera) => sea.geometry.setDrawRange(...(camera.matrixWorld.elements[13] - seaLevel > 36 * camera.projectionMatrix.elements[5] ? simple : full));
+  sea.userData.ranges = (camera) => ({ picture: camera.matrixWorld.elements[13] - seaLevel > 36 * camera.projectionMatrix.elements[5] ? simple : full });
+  sea.onBeforeRender = (_, scene, camera) => sea.geometry.setDrawRange(...sea.userData.ranges(camera).picture);
   const group = new THREE.Group(), empty = river.geometry; group.name = 'water'; group.add(sea, river);
   return {
     group,

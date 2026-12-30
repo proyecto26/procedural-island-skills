@@ -109,7 +109,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
 })();
 
 /** Depth of field, bloom, a touch of sharpening, tone mapping and grading. */
-const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
+const FINAL = ({ map, mist, glow, focus, blur, texel, exposure = toneMappingExposure }) => Fn(() => {
   const { uNight, uInside } = SHARED, coc = (d) => clamp(abs(d.sub(focus)).div(d).sub(0.18), 0, 1).mul(blur);
   const c = read(map, screenUV).rgb.toVar(), depth = read(mist, screenUV).g.toVar(), size = coc(depth).toVar();
   If(blur.greaterThan(0), () => {
@@ -127,7 +127,7 @@ const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
     c.assign(max(c.add(clamp(c.sub(soft).mul(0.45), c.mul(-0.25), c.mul(0.25))), 0));
   });
   if (glow) c.addAssign(glow.rgb);
-  const g = agxToneMapping(c, toneMappingExposure).toVar(), luma = luminance(g).toVar();
+  const g = agxToneMapping(c, exposure).toVar(), luma = luminance(g).toVar();
   // More contrast and colour than AgX leaves, cool in the shadows and warm in the lights. Less contrast after dark, or the shadows would be black.
   g.assign(pow(max(mix(vec3(luma), g, 1.2), 0), vec3(mix(1.54, 1.32, uNight))).mul(mix(1.92, 1.62, uNight)));
   // Eyes that are used to the dark see deep blue in it, not black.

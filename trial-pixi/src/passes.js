@@ -31,31 +31,33 @@ export function extractPass(renderer, node, own = {}) {
     }
     // What reads a picture at a level ends with its number.
     for (let at = text.search(/\bsee[A-Z]\w*\( /); at >= 0;) { let deep = 0, i = text.indexOf('(', at); const from = i; do { if (text[i] === '(') deep++; if (text[i] === ')') deep--; i++; } while (deep); const inside = text.slice(at, i).replace(/, 0(?:\.0)? \)$/, ' )'); text = text.slice(0, at) + inside + text.slice(i); const next = text.slice(from + 1).search(/\bsee[A-Z]\w*\( /); at = next < 0 ? -1 : from + 1 + next; }
-    return text.replace(/\bfragCoord\b/g, 'input.position');
+    return text.replace(/\bfragCoord\b/g, 'input.position').replace(/\( uTarget\.y - gl_FragCoord\.xy\.y \)/g, '( rowOf( gl_FragCoord.y / uTarget.y ) * uTarget.y )');
   };
   flow = clean(flow); code = clean(code);
   const vars2 = list.split('\n').map((l) => l.trim()).filter((l) => /;$/.test(l)).map((l) => l.replace('var<private>', 'var')).join('\n');
   material.dispose(); target.dispose(); return { wgsl, code, body: `${vars2}\n${flow}`, fields, pictures: Object.keys(pictures), raw: shader };
 }
 
+// With WebGL PixiJS may keep pictures upside down; the projection of the camera tells which way.
+const ROW = 'float rowOf(float y) { return uProjectionMatrix[1].y > 0.0 ? 1.0 - y : y; }\n';
 // How each kind of picture is read. A place in it is counted from its top left corner.
-const COLOR = (n, wrap) => ({ gpu: `fn see${n}(uv: vec2<f32>) -> vec4<f32> { ${wrap ? `return textureSampleLevel(t${n}, t${n}Sampler, uv, 0.0);` : `let half = 0.5 / vec2<f32>(textureDimensions(t${n})); return textureSampleLevel(t${n}, t${n}Sampler, clamp(uv * fx.s${n}, half, fx.s${n} - half), 0.0);`} }`, gl: `vec4 see${n}(vec2 uv) { ${wrap ? `return textureLod(t${n}, uv, 0.0);` : `vec2 h = 0.5 / vec2(textureSize(t${n}, 0)); return textureLod(t${n}, clamp(vec2(uv.x, 1.0 - uv.y) * s${n}, h, s${n} - h), 0.0);`} }` });
+const COLOR = (n, wrap) => ({ gpu: `fn see${n}(uv: vec2<f32>) -> vec4<f32> { ${wrap ? `return textureSampleLevel(t${n}, t${n}Sampler, uv, 0.0);` : `let half = 0.5 / vec2<f32>(textureDimensions(t${n})); return textureSampleLevel(t${n}, t${n}Sampler, clamp(uv * fx.s${n}, half, fx.s${n} - half), 0.0);`} }`, gl: `vec4 see${n}(vec2 uv) { ${wrap ? `return textureLod(t${n}, uv, 0.0);` : `vec2 h = 0.5 / vec2(textureSize(t${n}, 0)); return textureLod(t${n}, clamp(vec2(uv.x, rowOf(uv.y)) * s${n}, h, s${n} - h), 0.0);`} }` });
 const DEPTH = { gpu: `fn seeDepth(uv: vec2<f32>) -> vec4<f32> { let size = camera.uViewportUVScale * vec2<f32>(textureDimensions(tDepth)); let d = textureLoad(tDepth, clamp(vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * size), vec2<i32>(0), vec2<i32>(size) - 1), 0); return vec4<f32>(select(d, 1.0, d > 0.9999995)); }`,
-  gl: `vec4 seeDepth(vec2 uv) { vec2 size = uViewportUVScale * vec2(textureSize(tDepth, 0)); float d = texelFetch(tDepth, clamp(ivec2(clamp(vec2(uv.x, 1.0 - uv.y), 0.0, 1.0) * size), ivec2(0), ivec2(size) - 1), 0).r; return vec4(d > 0.9999995 ? 1.0 : d); }` };
-// 1 where the sun reaches a place: one look at the shadow map that PixiJS 3D has drawn for its first light.
-const SUN = { gpu: `fn seeSun(p: vec3<f32>) -> vec4<f32> {
-  let first = i32(global.uLightData[3].y); if (first < 0) { return vec4<f32>(1.0); }
-  for (var c = 0; c < i32(global.uLightData[3].z); c++) {
+  gl: `vec4 seeDepth(vec2 uv) { vec2 size = uViewportUVScale * vec2(textureSize(tDepth, 0)); float d = texelFetch(tDepth, clamp(ivec2(clamp(vec2(uv.x, rowOf(uv.y)), 0.0, 1.0) * size), ivec2(0), ivec2(size) - 1), 0).r; return vec4(d > 0.9999995 ? 1.0 : d); }` };
+// 1 where the sun reaches a place: one look at the shadow map that PixiJS 3D has drawn for its light number k.
+const SUN = (k) => ({ gpu: `fn seeSun(p: vec3<f32>) -> vec4<f32> {
+  let first = i32(global.uLightData[${k * 4 + 3}].y); if (first < 0) { return vec4<f32>(1.0); }
+  for (var c = 0; c < i32(global.uLightData[${k * 4 + 3}].z); c++) {
     let o = (first + c) * 6; let q = mat4x4<f32>(global.uShadowData[o], global.uShadowData[o + 1], global.uShadowData[o + 2], global.uShadowData[o + 3]) * vec4<f32>(p, 1.0); let uv = q.xy * vec2<f32>(0.5, -0.5) + 0.5;
     if (all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0)) && q.z > 0.0 && q.z < 1.0) { return vec4<f32>(textureSampleCompareLevel(uShadowMap, uShadowSampler, uv, first + c, q.z - global.uShadowData[o + 4].x)); }
   } return vec4<f32>(1.0);
 }`, gl: `vec4 seeSun(vec3 p) {
-  int first = int(uLightData[3].y); if (first < 0) return vec4(1.0);
+  int first = int(uLightData[${k * 4 + 3}].y); if (first < 0) return vec4(1.0);
   for (int c = 0; c < int(uShadowData[first * 6 + 4].w); c++) {
     int o = (first + c) * 6; vec3 q = (mat4(uShadowData[o], uShadowData[o + 1], uShadowData[o + 2], uShadowData[o + 3]) * vec4(p, 1.0)).xyz * 0.5 + 0.5;
     if (all(greaterThan(q, vec3(0.0))) && all(lessThan(q, vec3(1.0)))) return vec4(texture(uShadowMap, vec4(q.xy, float(first + c), q.z - uShadowData[o + 4].x)));
   } return vec4(1.0);
-}` };
+}` });
 const template = { bindGroups: [{ name: 'global', ubo: true }, 'camera', 'fx'], gpu: `{{header}}
 @vertex fn mainVertex(input: VertexInput) -> VertexOutput { var output: VertexOutput; output.position = vec4<f32>(input.aPosition, 0.0, 1.0); return output; }
 @fragment fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> { {{fragmentMain}} }`,
@@ -64,7 +66,7 @@ gl: { vertex: '#version 300 es\n{{header}}\nvoid main() { gl_Position = vec4(aPo
 /** One of our passes. `from` names what it reads: handles of the render graph, or textures of PixiJS that repeat. */
 export class IslandPass extends P3.RenderPass {
   constructor(renderer, name, it, from, to) {
-    super({ renderer, name, bit: P3.RenderPassBit.NONE }); this.it = it; this.from = from; this.to = to; const kind = (n) => (n === 'Depth' ? DEPTH : n === 'Sun' ? SUN : COLOR(n, from[n].source)), lang = it.wgsl ? 'gpu' : 'gl', header = it.pictures.map((n) => kind(n)[lang]).join('\n') + it.code;
+    super({ renderer, name, bit: P3.RenderPassBit.NONE }); this.it = it; this.from = from; this.to = to; const kind = (n) => (n === 'Depth' ? DEPTH : n === 'Sun' ? SUN(from.Sun) : COLOR(n, from[n].source)), lang = it.wgsl ? 'gpu' : 'gl', header = (it.wgsl ? '' : ROW) + it.pictures.map((n) => kind(n)[lang]).join('\n') + it.code;
     this.scaled = it.pictures.filter((n) => n !== 'Depth' && n !== 'Sun' && !from[n].source);
     const structure = { uTarget: { value: new Float32Array(2), type: 'vec2<f32>' } }; for (const n of this.scaled) structure[`s${n}`] = { value: new Float32Array(2), type: 'vec2<f32>' };
     for (const [n, { type, size }] of Object.entries(it.fields)) structure[n] = { type, ...(size && { size }), value: size ? new Float32Array(size * 4) : type === 'f32' || type === 'i32' ? 0 : new Float32Array({ 'vec2<f32>': 2, 'vec3<f32>': 3, 'vec4<f32>': 4 }[type] ?? 16) };

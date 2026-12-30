@@ -12,7 +12,7 @@ export const none = make(), value = make;`;
 const names = async (from) => Object.keys(await import(from)).filter((n) => n !== 'default');
 const TSL = await names('three/tsl'), CORE = new Set(await names(core)), GPU = (await names('three/webgpu')).filter((n) => !CORE.has(n) && n !== 'TSL');
 const sole = { name: 'sole', setup(b) {
-  find(b); const own = (path) => ({ path, namespace: 'sole', sideEffects: false });
+  find(b); b.onResolve({ filter: /^three$/ }, () => ({ path: core })); const own = (path) => ({ path, namespace: 'sole', sideEffects: false });
   b.onResolve({ filter: /^three\/(webgpu|tsl)$|^three\/addons\/tsl\// }, ({ path }) => own(path)); b.onResolve({ filter: /^nothing$/ }, () => own('nothing')); b.onResolve({ filter: /^\.\/code\.js$/ }, () => ({ path: `${here}/src/code-baked.js` })); b.onResolve({ filter: /^\.\/reference\.js$/ }, () => own('reference'));
   b.onLoad({ filter: /.*/, namespace: 'sole' }, ({ path }) => ({ resolveDir: here, contents: path === 'nothing' ? nothing : path === 'reference' ? 'export const createThree = () => null;'
     : path === 'three/tsl' ? `import { none, value } from 'nothing';\n${TSL.map((n) => `export const ${n} = ${{ uniform: '(v) => value({ value: v })', texture: '(v) => value({ value: v })', uniformArray: '(v) => value({ array: v, value: v })' }[n] ?? 'none'};`).join('\n')}`
@@ -22,6 +22,7 @@ export const NodeMaterial = nodes(Material), MeshStandardNodeMaterial = nodes(Me
 export class PhysicalLightingModel {}\n${GPU.filter((n) => !['NodeMaterial', 'MeshStandardNodeMaterial', 'MeshBasicNodeMaterial', 'PhysicalLightingModel'].includes(n)).map((n) => `export const ${n} = none;`).join('\n')}` : `export { none as bloom } from 'nothing';` }));
 } };
 const pages = process.argv[2] === 'sole' ? [] : [build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/page.js`, plugins: [one] })];
-const [, { metafile }] = [await Promise.all(pages), await build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/pixi.js`, plugins: [sole], minify: true, metafile: true })];
-await copyFile(`${here}/src/watch.html`, `${here}/out/pixi.html`);
-const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('pixi.js', JSON.stringify(by));
+const alone = (from, to) => build({ ...both, entryPoints: [`${here}/src/${from}.js`], outfile: `${here}/out/${to}.js`, plugins: [sole], minify: true, metafile: true });
+const [{ metafile }] = await Promise.all([alone('app', 'app'), alone('page', 'pixi'), ...pages]);
+for (const [from, to] of [['watch', 'pixi'], ['index', 'index'], ['app', 'app']]) await copyFile(`${here}/src/${from}.html`, `${here}/out/${to}.html`);
+const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('app.js', JSON.stringify(by));
