@@ -23,5 +23,5 @@ export class PhysicalLightingModel {}\n${GPU.filter((n) => !['NodeMaterial', 'Me
 } };
 const pages = process.argv[2] === 'sole' ? [] : [build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/page.js`, plugins: [one] })];
 const [, { metafile }] = [await Promise.all(pages), await build({ ...both, entryPoints: [`${here}/src/page.js`], outfile: `${here}/out/pixi.js`, plugins: [sole], minify: true, metafile: true })];
-await writeFile(`${here}/out/pixi.html`, '<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#222}canvas{display:block}</style><script type="module" src="pixi.js"></script>\n');
+await writeFile(`${here}/out/pixi.html`, '<!doctype html><meta charset="utf-8"><title>PixiJS 3D trial</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#222}canvas{display:block}</style><script type="module" src="pixi.js"></script>\n');
 const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('pixi.js', JSON.stringify(by));
