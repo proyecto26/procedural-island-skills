@@ -42,7 +42,7 @@ Then open http://localhost:8000. From another device, over plain http, the page 
 
 The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `webgpu` or `webgl` to choose. If WebGPU fails on the way, the page starts again with `webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
 
-Three.js draws the page. Add `pixi` to have it drawn by PixiJS, a preview of an engine that is not in the skill yet. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with `pixi`: on phones, on iPads and in Safari PixiJS is still slower or less steady, and Firefox was not tried. If PixiJS fails, the page starts again on the same island, first with `webgl` and then with three.js.
+Three.js draws the page. Add `pixi` to have it drawn by PixiJS, a preview of an engine that is not in the skill yet. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with `pixi`: on phones, on iPads and in Safari PixiJS is still slower or less steady, and Firefox was not tried. To test such a device all the same, open the page with `pixi=try`. If PixiJS fails, the page starts again on the same island, first with `webgl` and then with three.js.
 
 ## Change it
 
