@@ -81,19 +81,25 @@ The owner wants all of this in `main` once it is ready.
 
 **Faster, with the same pictures.** Three things were drawn for nothing: the ground twice in the shadow map, the whale (59 392 triangles) also when out of sight, and a light that is only there for its shadow was worked out for each pixel. Without them the pictures are as near to three.js as before (street 41, far 43, whale 51 dB or more), and `whale.mjs` finds the whale in 72 of 72 looks with each API.
 
-**Speed**, high and medium quality, four places, standing still and with the day going on:
+**Speed**, plugged in and with nothing else going on (Mac M2 Max, Chrome, 31 December 2026, commit `b826921`), standing still, times three.js:
 
 | | street | room | far | whale |
 |---|---|---|---|---|
-| WebGPU, high | 1.04 | 1.24 | 1.28 | 1.02 |
-| WebGPU, medium | 0.96 | 1.07 | 1.29 | 1.00 |
-| WebGL 2, high | 1.40 to 1.58 | 1.32 | 1.40 | 1.13 |
-| WebGL 2, medium | 1.57 | 1.15 | 1.35 | 1.12 |
+| WebGPU, high | 1.04 | 1.24 | 1.28 | 1.04 |
+| WebGPU, medium | 0.94 | 1.10 | 1.28 | 1.00 |
+| WebGL 2, high | **1.40** | 1.28 | **1.41** | 1.13 |
+| WebGL 2, medium | **1.52** | 1.13 | **1.35** | 1.12 |
 
-Times three.js; with the day going on PixiJS takes 0.32 to 0.70. **These were measured on battery and have to be measured again.** `speed.mjs` now refuses to run on battery, as Chrome draws 30 pictures a second when little is left, and each engine has a clock of its own so that both draw the same moments.
+At 60 Hz none of the sixteen has a late picture while the hour stands still; PixiJS takes 3 to 8 ms of the 16.7. With the day going on it takes 0.36 to 0.71 times as long as three.js. The four in bold are over the limit of 1.3, which was set before and is not moved.
+
+**From opening the public page to a picture that answers**, five openings each, cold and warm: WebGPU 1.03 and 1.17 times, WebGL 2 1.02 and 0.95 times; 2.8 to 3.0 s in all.
+
+**The light while the hour goes on.** `day.mjs` found a step of 6 of 255 at dusk every tenth of an hour, as the light from around was only made again then. Now `around` in `island.js`, a colour that each material multiplies that light by, follows the sky in every picture. The filter of PixiJS for that light takes 20 to 36 ms, so it made pictures late too (2 to 3 in a hundred, the worst 42 ms). It now runs only when the sky has changed by 8 % or after half an hour of the day, apart from the other work. No step is left in 28 of 28 cases, late pictures are 0.5 to 1 in a hundred, the worst 29 ms, and the brightness stays within 1.5 of three.js.
 
 **Why WebGL 2 is slower.** With WebGL PixiJS reads the place of each copy from textures, 13 reads for each corner, where three.js has them as attributes. The main pass takes 4.5 ms against 3.6. It does not depend on the number of pixels nor on the script: making `_compact` free gained nothing. It is how the engine is made, and replacing it would mean not using its own copies.
 
 **Failures.** Shaders that never come end with an error in both APIs, at the start and in `show()`, and the next try works (`game.mjs`). With WebGL it used to wait for ever. `leaks.mjs` counts programs and pipelines too: after ten rounds nothing grows, with both APIs.
 
-**Not run yet:** `start.mjs`, which now opens the public page, looks whether there is an island to see and drags it; `day.mjs`, which looks for steps in the light while the hour goes on; and all checks on one commit.
+**On one commit** (`b826921` and the page built from it): 92 of 92 in `check.mjs` with every planted fault found, 429 of 429 unit tests, `site.mjs` 56 of 56 (four of them came late at first, on both engines, as the worker did not start within 10 s on a busy computer, and passed twice when repeated), `site-play`, `game`, `life`, `play`, `whale`, `look-up`, `leaks` and `start` with both APIs. After it came the change of the light described above; whatever it touches is run again before `main`.
+
+**Question for the review.** WebGL 2 is over the limit in four of eight cases, by the way PixiJS is made. The rule was that an API over the limit is not offered. Today the page offers it, and it is what a browser without WebGPU gets, and what takes over when the graphics card is lost. Options: (a) offer PixiJS only where there is WebGPU, and keep WebGL 2 for a lost card only; (b) keep both and say so in the guide, as every case holds 60 pictures a second on the computer measured; (c) hold 0.3.0 back.

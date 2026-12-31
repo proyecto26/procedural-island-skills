@@ -143,15 +143,19 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   const AROUND = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color(), around = { value: new THREE.Vector3(1, 1, 1) }, whole = new THREE.Vector3(1, 1, 1); let litFor = null, snap = false;
   /** About how strong the light from around is now, for red, green and blue. */
   const strongNow = (to) => { const { top, horizon } = surroundings.update().air; return to.set(top.r, top.g, top.b).multiplyScalar(0.4).add({ x: horizon.r * 0.6, y: horizon.g * 0.6, z: horizon.b * 0.6 }).multiplyScalar(atmosphere.ambient); };
-  // PixiJS filters a new cube with 1024 looks for each of its pixels, and the wide shadows draw the whole island. While the hour goes on slowly, as in a game with days, both are only made again after STEP hours, not in every picture while somebody drags it, and once more when it stands still.
-  // In between `around` makes up for how much brighter or darker the sky has become. At dusk that is 6 % in a tenth of an hour, which would be seen as a step.
-  const STEP = 0.1; let last = null, since = 0;
+  // PixiJS filters a new cube with 1024 looks for each of its pixels, which takes longer than a picture may. So while the hour goes on slowly, as in a game with days, `around` makes up for how much brighter or
+  // darker the sky has become, and the cube is made again only when that is more than OFF, or after LONG hours. The wide shadows follow the sun every STEP hours. Whoever drags the hour or stops gets all of it at once.
+  const STEP = 0.1, LONG = 0.5, OFF = 0.08; let last = null, since = 0, castFor = null, made = null;
+  const turn = (l) => { const { x, y, z } = atmosphere.sunDirection; l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); };
+  const make = () => { litFor = atmosphere.hour; since = 0; made?.cube.destroy(true); const strong = strongNow(new THREE.Vector3()); made = { strong, cube: createCube(renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient }) }; };
+  const use = () => { const old = view3d.environment; view3d.environment = made.cube; whole.copy(made.strong); made = null; old?.destroy(true); }, cast = () => { castFor = atmosphere.hour; if (wide) { turn(wide); wide.refreshShadows(); snap = true; } };
   function light() {
-    const { hour } = atmosphere, still = hour === last, far = Math.abs(hour - litFor); last = hour; since++; if (litFor === hour) return;
-    sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; eyes.strength.value = atmosphere.strength; const { x, y, z } = atmosphere.sunDirection, turn = (l) => { l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); }; turn(sun);
-    if (litFor !== null && !still && far < 1 && (far < STEP || since < 6)) { strongNow(around.value).divide(whole); return; } litFor = hour; since = 0; strongNow(whole); around.value.set(1, 1, 1);
-    const old = view3d.environment; view3d.environment = createCube(renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient }); old?.destroy(true);
-    if (wide) { turn(wide); wide.refreshShadows(); snap = true; }
+    const { hour } = atmosphere, still = hour === last, far = Math.abs(hour - litFor); last = hour; since++; if (litFor === hour && castFor === hour && !made) return;
+    sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; eyes.strength.value = atmosphere.strength; turn(sun); strongNow(around.value).divide(whole);
+    if (litFor === null || still || far >= 1) { if (litFor !== hour) make(); if (made) use(); cast(); }
+    // One of these in a picture: the colours are drawn, then PixiJS filters them.
+    else if (made) use(); else if (since >= 6 && (far >= LONG || around.value.toArray().some((v) => Math.abs(v - 1) > OFF))) make(); else if (Math.abs(hour - castFor) >= STEP) cast();
+    strongNow(around.value).divide(whole);
   }
 
   // Materials.
@@ -401,7 +405,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
       // What swims about is left out of the picture that the sun has of the whole island: that one is only taken now and then.
       snap = false;
     },
-    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); behindWater.free(); sweep(); water.dispose(); sky.dispose(); busy.delete(renderer); },
+    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); made?.cube.destroy(true); view3d.removeFromParent(); view3d.destroy(); behindWater.free(); sweep(); water.dispose(); sky.dispose(); busy.delete(renderer); },
   };
   island.resize(width, height); return island;
 }

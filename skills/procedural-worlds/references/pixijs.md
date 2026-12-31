@@ -76,7 +76,7 @@ node compare.mjs street                                      # fails when they a
 
 ## Limits
 
-- **Chrome on a computer** is what it was made for and measured on, a Mac with an Apple M2 Max. With WebGPU a picture takes 1.0 to 1.3 times as long as with three.js, and with WebGL 2 up to 1.6 times, as PixiJS then reads the places of all copies from textures. Both keep 60 pictures a second at high quality there. Edge and Firefox were not tried.
+- **Chrome on a computer** is what it was made for and measured on, a Mac with an Apple M2 Max. With WebGPU a picture takes 0.9 to 1.3 times as long as with three.js, and with WebGL 2 1.1 to 1.5 times, as PixiJS then reads the places of all copies from textures. Both keep 60 pictures a second at high quality there, and the first picture comes as soon as with three.js. Edge and Firefox were not tried.
 - **Safari 27** loses the graphics card with WebGPU on many starts, so `suited()` takes WebGL 2 there. That gives about 21 pictures a second on an iPad at medium quality, where three.js gives 60.
 - **Phones**: neither renderer is fluent on a Galaxy Note 9, at about 9 pictures a second from the air. On an iPhone 18 Pro Max it starts with both APIs, the first time in 3 s with WebGPU and in 20 s with WebGL 2. How fluent it is there was not measured.
 - One island for each `Application`.
