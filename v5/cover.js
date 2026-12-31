@@ -1,6 +1,6 @@
 // The first picture of an island is made like the cover of a magazine: its name stands in the sea behind it, and peaks and towers pass in front of the letters.
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, mix, smoothstep, texture, uniform, uv, vec4 } from 'three/tsl';
+import { createLetters } from './letters.js';
 
 const SIZE = 360, LINE = 0.86, CAPITAL = 0.63; // pixels of the lettering, and by its size the next line below and the height of a capital
 /**
@@ -12,16 +12,9 @@ const WIDE = 1.28, ASIDE = 0.1;
 const RAISED = 0.25;
 const { clamp, degToRad, lerp } = THREE.MathUtils;
 
-/** `family` is a font that has been loaded. Put `group` in the scene and call `update` before every picture. */
-export function createCover({ camera, controls, atmosphere }, family) {
-  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), map = new THREE.CanvasTexture(canvas); map.anisotropy = 8;
-  const day = new THREE.Color('#fffdf6'), night = new THREE.Color('#6f86b8'), word = texture(map), colour = uniform(new THREE.Color()), air = uniform(atmosphere.horizon), sky = uniform(atmosphere.top), seen = uniform(1);
-  const paint = (fragmentNode, options) => Object.assign(new THREE.NodeMaterial(), { fragmentNode, transparent: true, fog: false, ...options });
-  // Haze is added to the finished picture, by distance. An edge that let the bare mountains through would get a dark line, so edges fade into the colour of the air instead.
-  const letters = paint(Fn(() => { const a = word.r.toVar(); Discard(a.lessThan(0.3)); return vec4(mix(air, colour, smoothstep(0.3, 0.9, a).mul(mix(0.72, 1, smoothstep(0.1, 0.6, uv().y)))), seen); })());
-  // Bluer air around them, or white letters would be lost in a white cloud.
-  const around = paint(vec4(mix(air, sky, 0.75), word.g.mul(0.42).mul(seen)), { depthWrite: false });
-  const shape = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), group = new THREE.Group(), back = new THREE.Mesh(shape, around); back.position.z = -1; back.renderOrder = 4; group.add(back, new THREE.Mesh(shape, letters)); group.children[1].renderOrder = 5;
+/** `family` is a font that has been loaded. Call `update` before every picture. */
+export function createCover({ stage, camera, controls, atmosphere }, family) {
+  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), letters = createLetters(stage, { canvas, atmosphere }), day = new THREE.Color('#fffdf6'), night = new THREE.Color('#6f86b8'), tint = new THREE.Color();
   let world = null, lines = [], box = { w: 1, h: 1, low: 0 }, first = 0, metres = 1, beside = 0;
 
   /** One line, or two in a tall window. */
@@ -31,7 +24,7 @@ export function createCover({ camera, controls, atmosphere }, family) {
     pen.fillStyle = '#000'; pen.fillRect(0, 0, canvas.width, canvas.height); Object.assign(pen, { font, textAlign: 'center', globalCompositeOperation: 'lighter' });
     // Red holds the letters and green the air around them.
     for (const [color, blur] of [['#0f0', edge * 0.9], ['#0f0', edge * 0.5], ['#f00', 0]]) { Object.assign(pen, { fillStyle: color, shadowColor: color, shadowBlur: blur }); lines.forEach((l, i) => pen.fillText(l, canvas.width / 2, edge + SIZE * (0.6 + LINE * i))); }
-    pen.globalCompositeOperation = 'source-over'; pen.shadowBlur = 0; map.dispose(); map.needsUpdate = true;
+    pen.globalCompositeOperation = 'source-over'; pen.shadowBlur = 0; letters.renew();
     box = { w: canvas.width / SIZE, h: canvas.height / SIZE, long: long / SIZE, low: (canvas.height - edge) / SIZE - 0.6 - LINE * (lines.length - 1) };
   }
 
@@ -60,10 +53,9 @@ export function createCover({ camera, controls, atmosphere }, family) {
 
   /** `shown` goes from 0 to 1. */
   function update(shown) {
-    group.visible = shown > 0.01 && world !== null; if (!group.visible) return;
+    if (shown <= 0.01 || world === null) { letters.hide(); return; }
     const { target } = controls, x = target.x - camera.position.x, z = target.z - camera.position.z, l = Math.hypot(x, z) || 1, at = behind(target.x, target.z, x / l, z / l);
-    group.position.set(at.x - (z / l) * beside, metres * (RAISED - box.low), at.z + (x / l) * beside); group.rotation.y = Math.atan2(-x, -z); group.scale.set(box.w * metres, box.h * metres, 1);
-    seen.value = clamp(shown, 0, 1); colour.value.copy(day).lerp(night, atmosphere.night);
+    letters.place({ x: at.x - (z / l) * beside, y: metres * (RAISED - box.low), z: at.z + (x / l) * beside, turn: Math.atan2(-x, -z), width: box.w * metres, height: box.h * metres, shown: clamp(shown, 0, 1), tint: tint.copy(day).lerp(night, atmosphere.night) });
   }
-  return { group, write, compose, update };
+  return { write, compose, update };
 }

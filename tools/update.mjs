@@ -13,7 +13,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const page = readFileSync('index.html', 'utf8'), { imports } = JSON.parse(page.match(/<script type="importmap">(.*?)<\/script>/s)[1]), files = new Set();
 const from = process.argv[2] ?? 'origin/main', fetched = from !== '--page', remove = (path) => rmSync(path, { recursive: true, force: true });
 /** The folder with the code, such as v2. Once that is out, a new version needs another name: browsers keep files for a while, and must not run old and new ones together. The one before stays, for pages that are still open and tabs that a phone brings back. */
-const CODE = /src="(v\d+)\/page\.js"/.exec(page)[1], out = execSync('git ls-tree --name-only origin/gh-pages', { encoding: 'utf8' }).split('\n').includes(CODE), NEXT = out ? `v${Number(CODE.slice(1)) + 1}` : CODE;
+const CODE = /'(v\d+)\/page\.js'/.exec(page)[1], out = execSync('git ls-tree --name-only origin/gh-pages', { encoding: 'utf8' }).split('\n').includes(CODE), NEXT = out ? `v${Number(CODE.slice(1)) + 1}` : CODE;
 if (out && existsSync(NEXT)) throw new Error(`${NEXT} is there already, from an update that was broken off. Look into it, remove it and start again.`);
 /** The folders in it that an update replaces, where the new ones are put together, and three.js as npm has it. */
 const PARTS = ['engine', 'three'], NEW = 'update.new', NPM = `${NEW}/node_modules/three`;
@@ -48,8 +48,8 @@ function visit(file) {
   }
 }
 visit('worker.js'); files.clear(); visit('page.js');
-const list = [...files].map((file) => `  <link rel="modulepreload" href="${CODE}/${file}">\n`).join('');
-writeFileSync('index.new.html', page.replace(/(<!-- files:.*?-->\n).*?( *<!-- \/files -->)/s, (_, before, after) => before + list + after).replaceAll(`${CODE}/`, `${NEXT}/`));
+const list = [...files].map((file) => `      '${CODE}/${file}',\n`).join('');
+writeFileSync('index.new.html', page.replace(/(\/\/ files:[^\n]*\n).*?( *\/\/ \/files)/s, (_, before, after) => before + list + after).replaceAll(`${CODE}/`, `${NEXT}/`));
 // Up to here nothing has changed. An update.old that is there already comes from an update that was broken off: this stops then, so that nothing gets lost.
 if (out) {
   // What was changed goes into the new folder. The one that is out must stay as it is there.
@@ -58,4 +58,4 @@ if (out) {
 }
 if (fetched) { mkdirSync('update.old'); for (const part of PARTS) { renameSync(`${NEXT}/${part}`, `update.old/${part}`); renameSync(`${NEW}/${part}`, `${NEXT}/${part}`); } }
 renameSync('index.new.html', 'index.html'); if (fetched) { remove('update.old'); remove(NEW); }
-console.log(`${NEXT}: ${files.size} files listed`);
+console.log(`${NEXT}: ${files.size} files listed. Now make ${NEXT}/pixi.js again: see README.md`);

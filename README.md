@@ -6,7 +6,7 @@ There is no build step. GitHub Pages serves the files as they are here:
 
 | Files | What they do |
 |---|---|
-| `index.html` | The page |
+| `index.html` | The page. It loads `page.js`, or `pixi.js` if the address has `pixi` |
 | `v` and a number, such as `v2/` | Its code. Every version has a folder of its own, and the one before stays: see [Change it](#change-it) |
 | `pictures/` | Photos to look at while an island grows, and the card for shared links |
 | `fonts/` | The typeface [Grenze](https://github.com/Omnibus-Type/Grenze) |
@@ -19,6 +19,8 @@ In the folder with the code:
 | `style.css` | The looks of the page |
 | `page.js` | What the controls do, and how one island gives way to the next |
 | `viewer.js` | Shows an island and moves the camera: from the air, on foot or beside the whale |
+| `stage.js`, `letters.js` | What draws the island and its name with three.js |
+| `pixi.js`, `code-webgpu.json`, `code-webgl.json` | The same page with PixiJS and PixiJS 3D instead of three.js, and the shaders for it. Made from the files here: see [Change it](#change-it) |
 | `cover.js` | The name of the island that stands in the sea behind it |
 | `islands.js`, `worker.js` | Make islands beside the page, so that it does not stand still meanwhile. The first one is begun before three.js has arrived |
 | `stick.js` | The thumb-stick for touch screens |
@@ -40,11 +42,15 @@ Then open http://localhost:8000. From another device, over plain http, the page 
 
 The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `webgpu` or `webgl` to choose. If WebGPU fails on the way, the page starts again with `webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
 
+Three.js draws the page. Add `pixi` to have it drawn by PixiJS, a preview of an engine that is not in the skill yet. On computers, Chrome and browsers built like it show a switch for that. It is not offered where it is still slower or less steady: on phones, on iPads and in Safari. If PixiJS fails, the page starts again on the same island, first with `webgl` and then with three.js.
+
 ## Change it
 
 - **After a new version of the engine:** `node tools/update.mjs` copies it from `main` with the three.js that it needs. It needs [pnpm](https://pnpm.io). Then take new photos.
 - **After a change to the page itself:** `node tools/update.mjs --page`.
 - **When islands look different:** `bash tools/photos.sh 8000` takes new photos from the page on your computer. It needs [agent-browser](https://www.npmjs.com/package/agent-browser) and `cwebp`, and runs on macOS.
+
+- **After either of them:** `node build.mjs site <this folder>` in `trial-pixi/` on the branch [`feat/pixi`](https://github.com/proyecto26/procedural-island-skills/tree/feat/pixi) makes `pixi.js` again. Without it, PixiJS would go on with the page as it was before.
 
 The first two also renew the list of files in `index.html`, and give the folder with the code its next number if the present one is already out. That is needed: browsers keep files for ten minutes, and Safari goes on with the scripts in its memory even when somebody loads the page again. Under the same addresses they would run old and new files together.
 
@@ -52,4 +58,4 @@ A page that is open during an update, or a tab that a phone brings back days lat
 
 ## License
 
-[MIT](LICENSE), like the skill. three.js is MIT too (its license is in `three/`), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).
+[MIT](LICENSE), like the skill. three.js is MIT too (its license is in `three/`), PixiJS as well (`pixi.LICENSE.txt` beside `pixi.js`), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).
