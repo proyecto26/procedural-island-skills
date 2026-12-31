@@ -270,14 +270,18 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
 
   // Sea and river: the code of the engine, in a material of PixiJS 3D and with its shadows.
   const behind = { name: 'waterBehind', ...(wgsl ? { gpu: { header: `
+fn pixelsBehind() -> vec2<f32> { return camera.uViewportUVScale * vec2<f32>(textureDimensions(uOpaqueDepthTexture)); }
 fn sampleBehindDirect(uv: vec2<f32>) -> vec4<f32> {
   let at = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * camera.uViewportUVScale; let size = vec2<f32>(textureDimensions(uOpaqueDepthTexture));
   let d = textureLoad(uOpaqueDepthTexture, min(vec2<i32>(at * size), vec2<i32>(camera.uViewportUVScale * size) - 1), 0);
   return vec4<f32>(decodeToLinear(textureSampleLevel(uOpaqueColorTexture, uBrdfLutSampler, at, 0.0).rgb), camera.uProjectionMatrix[3].z / (d + camera.uProjectionMatrix[2].z));
 }
 fn sampleBehind(uv: vec2<f32>) -> vec4<f32> { return sampleBehindDirect(uv); }` } } : { gl: { fragment: { header: `
+float rowOf(float y) { return uProjectionMatrix[1].y > 0.0 ? 1.0 - y : y; }
+mat4 uprightProjection() { mat4 m = uProjectionMatrix; float up = sign(m[1].y); for (int i = 0; i < 4; i++) m[i].y *= up; return m; }
+vec2 pixelsBehind() { return uViewportUVScale * vec2(textureSize(uOpaqueDepthTexture, 0)); }
 vec4 sampleBehindDirect(vec2 uv) {
-  vec2 at = clamp(vec2(uv.x, 1.0 - uv.y), 0.0, 1.0) * uViewportUVScale, size = vec2(textureSize(uOpaqueDepthTexture, 0));
+  vec2 at = clamp(vec2(uv.x, rowOf(uv.y)), 0.0, 1.0) * uViewportUVScale, size = vec2(textureSize(uOpaqueDepthTexture, 0));
   float d = texelFetch(uOpaqueDepthTexture, min(ivec2(at * size), ivec2(uViewportUVScale * size) - 1), 0).r * 2.0 - 1.0;
   return vec4(decodeToLinear(textureLod(uOpaqueColorTexture, at, 0.0).rgb), uProjectionMatrix[3].z / (d + uProjectionMatrix[2].z));
 }
@@ -285,7 +289,8 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
   const picture = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType, undefined, undefined, undefined, THREE.LinearFilter, THREE.LinearFilter), open = property('float', 'SUNOPEN');
   function waterOf(o) {
     const g = o.geometry.clone().translate(...o.position.toArray()); if (!g.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(Float32Array.from({ length: g.attributes.position.count * 3 }, (_, i) => +(i % 3 === 1)), 3));
-    const which = wide ? 1 : 0, before = wgsl ? `SUNOPEN = calculateShadow( global.uLightData[ ${which * 4 + 3} ].y, global.uLightData[ ${which * 4 + 3} ].z, input.vPosition, vec3<f32>( 0.0, 1.0, 0.0 ), 1.0 );\n` : `SUNOPEN = calculateShadow( getLight( ${which} ), vPosition, vec3( 0.0, 1.0, 0.0 ), 1.0 );\n`;
+    // As with three.js, water has no shadows on it where nobody has the picture that the sun sees of the whole island.
+    const which = 1, before = !wide ? 'SUNOPEN = 1.0;\n' : wgsl ? `SUNOPEN = calculateShadow( global.uLightData[ ${which * 4 + 3} ].y, global.uLightData[ ${which * 4 + 3} ].z, input.vPosition, vec3<f32>( 0.0, 1.0, 0.0 ), 1.0 );\n` : `SUNOPEN = calculateShadow( getLight( ${which} ), vPosition, vec3( 0.0, 1.0, 0.0 ), 1.0 );\n`;
     const source = { name: o.name, key: `${o.name}:${Q.mirror}`, side: THREE.DoubleSide, transparent: true, wet: true, fragmentNode: o.material.fragmentNode, positionNode: o.userData.shape, before, userData: { values: o.material.userData.values } };
     const made = materialOf(source, g, { known: new Map([[picture, 'Behind'], [view.groundMap, 'Ground']]), extraBits: [bitOf(behind)], set: { passes: { water: true } } }); made.material.state.depthMask = true;
     let last = rangesOf(o).picture; const mesh = new Mesh3D({ geometry: shapeOf(g, last), material: made.material, castShadow: false, renderOrder: o.renderOrder }); mesh.disablePass('transparent'); view3d.root.addChild(mesh);

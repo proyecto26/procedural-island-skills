@@ -51,3 +51,14 @@ Still to do, in this order:
 
 ## Decided by the owner, 2026-12-31
 0.3.0 is released as code in the repo only, without a package on npm. So the check from outside in step 7 installs from the repo, in the way its documentation says.
+
+## Water on fine screens (2026-12-31)
+
+Found on an iPhone 18 Pro Max: stripes in the river, and things from beside it seen in the water. Every screen with more than one pixel for one of CSS had it, computers too. Our checks of the page used one for one, so they missed it.
+
+- The size of the picture came from `uFrameSize` of PixiJS 3D, which counts pixels of CSS. Now it is the size of the picture itself (`pixelsBehind`).
+- With WebGL PixiJS draws into a picture upside down, so light bent the wrong way under water and the limit of the blur of reflections did nothing. Now rows count from the top (`rowOf`, `uprightProjection`).
+- At low quality three.js has no shadows on water; PixiJS had. Now neither has.
+- `site.mjs` has five more views: `fine`, `fine-walk`, `fine-whale`, `phone`, `river`.
+
+On that iPhone both APIs start with PixiJS (WebGPU 3.0 s, WebGL 2 19.9 s the first time). How fluid they are is not known yet.

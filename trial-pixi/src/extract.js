@@ -52,14 +52,17 @@ export function extract(renderer, source, geometry, { live, copies = true, known
       if (field === 'EYE') text = text.replace(word, wgsl ? 'camera.uCameraPosition' : 'uCameraPosition');
       else if (field) { used.add(field); text = text.replace(word, `material.${field}`); }
       else if ((stage === 'fragment' || source.sighted) && u.name === 'cameraViewMatrix') text = text.replace(word, wgsl ? 'camera.uViewMatrix' : 'uViewMatrix');
-      else if (stage === 'fragment' && u.name === 'cameraProjectionMatrix') text = text.replace(word, wgsl ? 'camera.uProjectionMatrix' : 'uProjectionMatrix');
-      else if (u.type === 'vec2' && u.node?.value?.x === 7 && u.node.value.y === 5) text = text.replace(word, wgsl ? 'camera.uFrameSize' : 'uFrameSize');
+      else if (stage === 'fragment' && u.name === 'cameraProjectionMatrix') text = text.replace(word, wgsl ? 'camera.uProjectionMatrix' : 'uprightProjection()');
+      // The size of the picture. Not uFrameSize of PixiJS 3D: that one counts pixels of CSS, and a fine screen has more. The function comes with waterBehind in island.js.
+      else if (u.type === 'vec2' && u.node?.value?.x === 7 && u.node.value.y === 5) text = text.replace(word, 'pixelsBehind()');
       else if (u.node?.array || u.node?.isBufferNode) { const list = u.node.array ?? [], at = `${u.name}`; const words = list.map((_, i) => { const n = `list_${at}_${i}`.replace(/\W/g, '_'); fields[n] = { type: 'vec4<f32>', node: u.node, i }; return `material.${n}`; });  helpers.add(wgsl ? `var<private> LIST: array<vec4<f32>, ${list.length}>;` : `vec4 LIST[${list.length}];`); prepare = wgsl ? `LIST = array<vec4<f32>, ${list.length}>( ${words} );\n` : `${words.map((v, i) => `LIST[${i}] = ${v};`).join(' ')}\n`; text = text.replace(new RegExp(`\\b(?:object\\.)?${u.name}(?:\\.value)?`, 'g'), 'LIST'); }
       else if (/^camera\w*Matrix$/.test(u.name) || u.type === 'mat4') text = text.replace(word, unit);
       else if (u.type === 'mat3') text = text.replace(word, wgsl ? 'mat3x3<f32>( 1.0,0.0,0.0, 0.0,1.0,0.0, 0.0,0.0,1.0 )' : 'mat3( 1.0 )');
       else if (u.node?.isUniformNode && TYPES[u.type] && !/^(render|object|frame)$/.test(u.name) && u.node.groupNode?.name !== 'object') { const n = `u${u.node.id}`; fields[n] = { type: TYPES[u.type], node: u.node }; text = text.replace(word, `material.${n}`); }
       else { const v = literal(u.node?.value ?? u.value, wgsl); if (v === null) { console.warn(source.name, 'uniform?', u.name, u.type); continue; } text = text.replace(word, u.type === 'bool' || /bool/.test(text.slice(text.search(word) - 8, text.search(word))) ? String(v).startsWith('0') || v === 'false' ? (wgsl ? 'false' : 'false') : 'true' : v); }
     }
+    // With WebGL PixiJS draws into a picture upside down. The engine counts rows from the top.
+    if (!wgsl) text = text.replaceAll('( pixelsBehind().y - gl_FragCoord.xy.y )', '( rowOf( gl_FragCoord.y / pixelsBehind().y ) * pixelsBehind().y )');
     // A picture read in the vertex stage has no level of its own there; one read at a level ends with its number, which the getter of Pixi does not take.
     if (stage === 'vertex') text = text.replace(/\bsample([A-Z][a-z]+)\(/g, (m, n) => (n === 'Direct' ? m : `sample${n}Direct(`));
     for (let at = text.indexOf('Direct( '); at >= 0; at = text.indexOf('Direct( ', at + 1)) { let deep = 0, i = at + 6; do { if (text[i] === '(') deep++; if (text[i] === ')') deep--; i++; } while (deep); const inside = text.slice(at, i).replace(/, 0(?:\.0)? \)$/, ' )'); text = text.slice(0, at) + inside + text.slice(i); }
