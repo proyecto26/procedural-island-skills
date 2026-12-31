@@ -75,4 +75,25 @@ Found on the Mac, on foot, looking up: black parts of the sky for a picture or t
 
 ## Before `main` (2026-12-31)
 
-The owner wants all of this in `main` once it is ready. At `9c3030e` the whole unit suite passes, 429 of 429 in three parts, and `main` can be moved forward without a merge commit. Not ready yet: the seven speed cases over the limit, the documentation of the skill (README, SKILL.md and CHANGELOG.md do not mention PixiJS), a place for the code that is not a trial folder, and the last review.
+The owner wants all of this in `main` once it is ready.
+
+**Moved.** What a game needs is in `skills/procedural-worlds/assets/pixijs`, with its package in `dist/` and one command to write the shaders again (`npm run bake`; from the new place they came out the same, byte for byte). These tests are in `tests/pixijs` and run from that folder. README, SKILL.md, CHANGELOG and `references/pixijs.md` tell of PixiJS, and the version is 0.3.0. Tools that served once are gone; they are in the history at `db63c72`.
+
+**Faster, with the same pictures.** Three things were drawn for nothing: the ground twice in the shadow map, the whale (59 392 triangles) also when out of sight, and a light that is only there for its shadow was worked out for each pixel. Without them the pictures are as near to three.js as before (street 41, far 43, whale 51 dB or more), and `whale.mjs` finds the whale in 72 of 72 looks with each API.
+
+**Speed**, high and medium quality, four places, standing still and with the day going on:
+
+| | street | room | far | whale |
+|---|---|---|---|---|
+| WebGPU, high | 1.04 | 1.24 | 1.28 | 1.02 |
+| WebGPU, medium | 0.96 | 1.07 | 1.29 | 1.00 |
+| WebGL 2, high | 1.40 to 1.58 | 1.32 | 1.40 | 1.13 |
+| WebGL 2, medium | 1.57 | 1.15 | 1.35 | 1.12 |
+
+Times three.js; with the day going on PixiJS takes 0.32 to 0.70. **These were measured on battery and have to be measured again.** `speed.mjs` now refuses to run on battery, as Chrome draws 30 pictures a second when little is left, and each engine has a clock of its own so that both draw the same moments.
+
+**Why WebGL 2 is slower.** With WebGL PixiJS reads the place of each copy from textures, 13 reads for each corner, where three.js has them as attributes. The main pass takes 4.5 ms against 3.6. It does not depend on the number of pixels nor on the script: making `_compact` free gained nothing. It is how the engine is made, and replacing it would mean not using its own copies.
+
+**Failures.** Shaders that never come end with an error in both APIs, at the start and in `show()`, and the next try works (`game.mjs`). With WebGL it used to wait for ever. `leaks.mjs` counts programs and pipelines too: after ten rounds nothing grows, with both APIs.
+
+**Not run yet:** `start.mjs`, which now opens the public page, looks whether there is an island to see and drags it; `day.mjs`, which looks for steps in the light while the hour goes on; and all checks on one commit.
