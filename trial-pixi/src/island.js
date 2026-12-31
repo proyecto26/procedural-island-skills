@@ -20,6 +20,8 @@ const { BatchedMesh3D, Box, DirectionalLight, FlatMaterial, Geometry3D, Material
 const SHADOW = { 1024: 'medium', 2048: 'high', 4096: 'ultra' }, GRASS = { low: 0.35, medium: 0.7, high: 1 }, EXPOSURE = 1.3, AFAR = 1e3;
 const FORMAT = { 1: 'float32', 2: 'float32x2', 3: 'float32x3', 4: 'float32x4' }, WORDS = { position: 'aPosition', normal: 'aNormal', uv: 'aUV', color: 'aColor', skinIndex: 'aJoints', skinWeight: 'aWeights' };
 const attributeName = (name) => WORDS[name] ?? `a${name[0].toUpperCase()}${name.slice(1)}`, everywhere = () => new Box(new Vector3(-AFAR, -AFAR, -AFAR), new Vector3(AFAR, AFAR, AFAR));
+/** For shapes whose corners end up somewhere else than they say. PixiJS leaves out what is not in sight by the sphere, which it works out from the box only once. */
+const endless = (geometry) => { geometry.bounds3D = everywhere(); geometry.boundsSphere.setFromBox(geometry.bounds3D); return geometry; };
 const srgb = (c) => c.clone().convertLinearToSRGB().toArray().map((v) => Math.min(1, v));
 /** What a thing is, for the lamps: a picture of its own beside the colour. Half of what three.js has in the alpha. */
 const markBit = (name, end) => ({ name, outputs: { mark: 'f32' }, gpu: { fragment: { end } }, gl: { fragment: { end } } });
@@ -234,7 +236,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   /** The whale: a mesh with a skeleton of PixiJS 3D. Its bones have no parents, and the engine places each. */
   function whaleOf(o) {
     const { bones, boneInverses } = o.skeleton, n = bones.length, skeleton = new Skeleton({ parent: new Int16Array(n).fill(-1), joints: Int16Array.from({ length: n }, (_, i) => i), inverseBindMatrices: Float32Array.from(boneInverses.flatMap((m) => m.elements)) });
-    o.material.bends = true; const made = materialOf(o.material, o.geometry), geometry = shapeOf(o.geometry), mesh = new Mesh3D({ geometry, material: made.material, skeleton, castShadow: true, receiveShadow: true }); geometry.bounds3D = everywhere(); view3d.root.addChild(mesh);
+    o.material.bends = true; const made = materialOf(o.material, o.geometry), geometry = endless(shapeOf(o.geometry)), mesh = new Mesh3D({ geometry, material: made.material, skeleton, castShadow: true, receiveShadow: true }); view3d.root.addChild(mesh);
     return { o, mesh, skeleton, sync(visible) { mesh.visible = visible; if (!visible) return; made.drawn = clock; mesh.castShadow = !snap; bones.forEach(({ position: p, quaternion: q }, i) => skeleton.setLocalTRS(i, p.x, p.y, p.z, q.x, q.y, q.z, q.w)); }, destroy() { mesh.destroy(); skeleton.destroy(); } };
   }
   /** Smoke, flames and spray: every copy has its own four corners, and the surface of the engine places them in the world. */
@@ -259,7 +261,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
       const g = o.geometry, wanted = visible ? g.instanceCount : 0;
       if (wanted && !batch) {
         const own = Object.entries(g.attributes).filter(([, a]) => a.isInstancedBufferAttribute), instance = Object.fromEntries(own.map(([n, a]) => [n, a.itemSize])), plainShape = new THREE.BufferGeometry(); for (const n of ['position', 'normal']) plainShape.setAttribute(n, g.attributes[n]); plainShape.setIndex(g.index);
-        made = materialOf(o.material, g, { instance }); const shape = shapeOf(plainShape), unit = new Matrix4(); count = own[0][1].count; shape.bounds3D = everywhere();
+        made = materialOf(o.material, g, { instance }); const shape = endless(shapeOf(plainShape)), unit = new Matrix4(); count = own[0][1].count;
         batch = new BatchedMesh3D({ size: count, cull: 'off', instanceData: Object.fromEntries(own.map(([n]) => [n, { value: [0, 0, 0, 0], type: 'vec4<f32>' }])) });
         for (let i = 0; i < count; i++) { batch.setGeometryAt(i, shape); batch.setMaterialAt(i, made.material); batch.setMatrixAt(i, unit); for (const [n, a] of own) { const k = i * a.itemSize; batch.setInstanceDataAt(i, n, a.array[k], a.array[k + 1], a.array[k + 2], a.itemSize > 3 ? a.array[k + 3] : 0); } batch.setPassesAt(i, RenderPassBit.OPAQUE); batch.setVisibleAt(i, false); }
         view3d.root.addChild(batch);

@@ -62,3 +62,7 @@ Found on an iPhone 18 Pro Max: stripes in the river, and things from beside it s
 - `site.mjs` has five more views: `fine`, `fine-walk`, `fine-whale`, `phone`, `river`.
 
 On that iPhone both APIs start with PixiJS (WebGPU 3.0 s, WebGL 2 19.9 s the first time). How fluid they are is not known yet.
+
+## The whale on narrow windows (2026-12-31)
+
+Found on the same iPhone: following the whale showed its spray but not the whale. PixiJS 3D works out the sphere that says whether a shape is in sight once, when the shape is made. We widened only the box afterwards, so PixiJS took the whale to be in the middle of the island and left it out whenever that was not in the picture, as in a narrow window. `endless` in `island.js` now sets the sphere too. `site.mjs` has eight more views in a narrow window: `thin-whale`, `thin-walk` and `turn-0` to `turn-300`; the first one failed before and the others did not.
