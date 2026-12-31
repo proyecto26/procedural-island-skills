@@ -5,7 +5,7 @@ import { SOFT, softenEdges } from './edges.js';
 import * as THREE from 'three/webgpu';
 import * as P3 from '@pixi/3d';
 import { BloomEffect } from '@pixi/3d/extras';
-import { Buffer, BufferImageSource, BufferUsage, CompressedSource, isWebKit, RendererType, State, Texture } from 'pixi.js';
+import { Buffer, BufferImageSource, BufferUsage, CompressedSource, isWebKit, RendererType, State, Texture, TexturePool } from 'pixi.js';
 import { Fn, max, pow, property, texture3D, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
 import { airUniforms, createSky, createSurroundings } from '@engine/render/sky.js';
@@ -27,12 +27,27 @@ const srgb = (c) => c.clone().convertLinearToSRGB().toArray().map((v) => Math.mi
 const markBit = (name, end) => ({ name, outputs: { mark: 'f32' }, gpu: { fragment: { end } }, gl: { fragment: { end } } });
 const MARK = { name: 'mark', format: 'r8unorm', clearValue: [0.5, 0, 0, 0], bits: { opaque: markBit('markPlain', 'if ( outputs.mark == 0.0 ) { outputs.mark = 0.5; }') } }, THIN = markBit('markThin', 'outputs.mark = 0.25;');
 
-/** Draws the water once everything else is there: over the copies of colour and depth that PixiJS 3D keeps, and into the depth, so that haze knows where the water is. */
+/**
+ * Draws the water once everything else is there: over copies of colour and depth, and into the depth, so that haze knows where the water is.
+ * PixiJS 3D would make nine smaller sizes of the copy of the colour in every picture, for glass that is not clear. Water needs none of them, so it has a copy of its own, and PixiJS leaves out the other unless a game has glass.
+ */
 class Water extends ShadedRenderPass {
-  constructor(ctx) { super({ renderer: ctx.renderer, name: 'water', description: 'Draws water over copies of the scene.', sort: 'distance', level: 'color' }); this.copies = ctx; }
-  setup(b) { super.setup(b); b.sample(this.copies.opaqueColor, b.globalTextureBindings.opaqueColor); b.sample(this.copies.opaqueDepth, b.globalTextureBindings.opaqueDepth); }
+  constructor(ctx, copy) { super({ renderer: ctx.renderer, name: 'water', description: 'Draws water over copies of the scene.', sort: 'distance', level: 'color' }); this.copies = { color: copy, depth: ctx.opaqueDepth }; }
+  setup(b) { super.setup(b); b.sample(this.copies.color, b.globalTextureBindings.opaqueColor); b.sample(this.copies.depth, b.globalTextureBindings.opaqueDepth); }
 }
-class WaterPass extends Pass3D { stage = 'afterTransparent'; build(graph, ctx) { graph.addPass(new Water(ctx)); } }
+/** The copy stays with this pass from one picture to the next. The graph gives its own pictures to other passes in between, and WebGPU refuses to draw into one that is still there to be read. */
+class CopyPass extends Pass3D {
+  stage = 'afterOpaque'; held = null;
+  /** `size` gives the size of the view in real pixels. */
+  constructor(size, format) { super(); this.size = size; this.format = format; }
+  picture() {
+    const [width, height] = this.size().map((n) => Math.max(1, Math.round(n))), { frame } = this.held ?? {}; if (frame?.width === width && frame.height === height) return this.held;
+    this.free(); this.held = TexturePool.getOptimalTexture({ width, height, format: this.format }); this.held.source.label = 'behindWater'; return this.held;
+  }
+  free() { if (this.held) TexturePool.returnTexture(this.held); this.held = null; }
+  build(graph, { renderer }) { this.copy = graph.importColor(() => this.picture()); graph.addPass(new P3.CopyOpaquePass({ renderer, opaqueColorHandle: this.copy })); }
+}
+class WaterPass extends Pass3D { stage = 'afterTransparent'; constructor(copy) { super(); this.from = copy; } build(graph, ctx) { graph.addPass(new Water(ctx, this.from.copy)); } }
 
 /** With WebGL PixiJS 3D 0.2.1 copies the depth from a target that has none until something was drawn to it, for the scene itself draws to another one with the marks. This opens it, and draws nothing. */
 class Open extends P3.RenderPass {
@@ -54,6 +69,18 @@ function noEmptySizes({ texture }) {
   const start = texture.initSource, sizes = texture.onUpdateMipmaps; let empty = false; if (Object.hasOwn(texture, 'initSource')) return;
   texture.initSource = function (source) { const before = empty; empty = !source.resource; try { return start.call(this, source); } finally { empty = before; } };
   texture.onUpdateMipmaps = function (...a) { if (!empty) sizes.apply(this, a); };
+}
+/**
+ * Keeps a light that is only there for its shadow map away from every surface. PixiJS 3D 0.2.1 works out each light that reaches a place, with nine looks at its shadow, also when it has no strength: that made
+ * the ground, leaves and walls cost twice as much. It sorts lights by the part of the picture that they reach, so this one is handed over as a speck behind the eye. `eye` and `along` are where that is and where it looks.
+ * It reaches into the view, so with another version it steps aside.
+ */
+function onlyShadow(view3d, light, eye, along) {
+  const list = view3d._lightDataList, add = list?.add; if (typeof add !== 'function' || !(list.data instanceof Float32Array)) return false;
+  list.add = function (it) {
+    const o = this.count * 16; add.call(this, it); if (it !== light) return; const { data } = this;
+    data[o] = eye.x - along.x * 10; data[o + 1] = eye.y - along.y * 10; data[o + 2] = eye.z - along.z * 10; data[o + 3] = 1; data[o + 7] = 1e-12;
+  }; return true;
 }
 /** Renderers that show an island: two at once would share its passes and shadows. */
 const busy = new WeakSet();
@@ -106,10 +133,11 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   class Finish extends P3.PostEffect { constructor() { super({ stage: 'beforeToneMapping' }); } build(graph, { renderer: r, input, output }) { graph.addPass(new IslandPass(r, 'final', CODE.final, { Color: input, Mist: handles.mist }, output)); } }
 
   if (CAREFUL && wgsl) noEmptySizes(renderer);
-  const view3d = new View3D({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: 'none', passes: [...(wgsl ? [] : [new OpenPass()]), new WaterPass(), ...(plain ? [] : [new Light3D(), ...(Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : []), new Finish()])] }); app.stage.addChild(view3d); undo.push(() => { view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); });
+  const behindWater = new CopyPass(() => [1 / texel.value.x, 1 / texel.value.y], plain ? undefined : 'rgba16float'); undo.push(() => behindWater.free());
+  const view3d = new View3D({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: 'none', passes: [...(wgsl ? [] : [new OpenPass()]), behindWater, new WaterPass(behindWater), ...(plain ? [] : [new Light3D(), ...(Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : []), new Finish()])] }); app.stage.addChild(view3d); undo.push(() => { view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); });
   // One shadow map follows what is looked at. The other holds the whole island, for the shafts of light in the haze and for the sea; it gives no light.
   const sun = new DirectionalLight({ castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04 } }), wide = Q.mist ? new DirectionalLight({ color: 0, intensity: 0, castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04, update: 'manual' } }) : null;
-  view3d.root.addChild(sun); if (wide) view3d.root.addChild(wide);
+  view3d.root.addChild(sun); if (wide) view3d.root.addChild(wide); const ahead = new THREE.Vector3(0, 0, -1), quiet = !wide || onlyShadow(view3d, wide, camera.position, ahead);
 
   /** The light from all around, as a cube texture that PixiJS 3D filters by itself. It has no strength of its own there, so that is in the picture. */
   const AROUND = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color(); let litFor = null, snap = false;
@@ -226,8 +254,9 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
     } };
   }
   function place(mesh, o) { const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(); o.matrixWorld.decompose(p, q, s); mesh.position.set(p.x, p.y, p.z); mesh.quaternion.set(q.x, q.y, q.z, q.w); mesh.scale.set(s.x, s.y, s.z); }
+  // `castShadow` is set once more after the making: a material with a shadow of its own throws it for each of its meshes, until the mesh itself is told not to.
   function meshOf(o, options) {
-    const made = materialOf(o.material, o.geometry, options), twice = o.castShadow && rangesOf(o).shadow, add = (geometry, castShadow) => { const m = new Mesh3D({ geometry, material: made.material, castShadow, receiveShadow: true }); place(m, o); view3d.root.addChild(m); return m; };
+    const made = materialOf(o.material, o.geometry, options), twice = o.castShadow && rangesOf(o).shadow, add = (geometry, castShadow) => { const m = new Mesh3D({ geometry, material: made.material, castShadow, receiveShadow: true }); m.castShadow = castShadow; place(m, o); view3d.root.addChild(m); return m; };
     const range = rangesOf(o), mesh = add(shapeOf(o.geometry, range.picture), o.castShadow && !twice), shade = twice && add(shapeOf(o.geometry, range.shadow), true); if (shade) shade.disablePass('opaque'); let last = range;
     return { o, mesh, sync(visible) {
       mesh.visible = visible; if (shade) shade.visible = visible && o.castShadow; else mesh.castShadow = o.castShadow; if (!visible) return; made.drawn = clock;
@@ -238,7 +267,12 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   function whaleOf(o) {
     const { bones, boneInverses } = o.skeleton, n = bones.length, skeleton = new Skeleton({ parent: new Int16Array(n).fill(-1), joints: Int16Array.from({ length: n }, (_, i) => i), inverseBindMatrices: Float32Array.from(boneInverses.flatMap((m) => m.elements)) });
     o.material.bends = true; const made = materialOf(o.material, o.geometry), geometry = endless(shapeOf(o.geometry)), mesh = new Mesh3D({ geometry, material: made.material, skeleton, castShadow: true, receiveShadow: true }); view3d.root.addChild(mesh);
-    return { o, mesh, skeleton, sync(visible) { mesh.visible = visible; if (!visible) return; made.drawn = clock; mesh.castShadow = !snap; bones.forEach(({ position: p, quaternion: q }, i) => skeleton.setLocalTRS(i, p.x, p.y, p.z, q.x, q.y, q.z, q.w)); }, destroy() { mesh.destroy(); skeleton.destroy(); } };
+    // PixiJS cannot tell where the bones have taken it, so it is asked here whether the eye sees it, and whether the sun does within the sharp shadows. It has more corners than the ground.
+    const ball = new THREE.Sphere(), from = new THREE.Vector3(); let seen = true;
+    return { o, mesh, skeleton, sync(visible, everything) {
+      ball.copy(o.boundingSphere).applyMatrix4(o.matrixWorld); const inSight = everything || sight.intersectsSphere(ball), { x, y, z } = atmosphere.sunDirection, flat = Math.hypot(x, z) || 1, near = lit.radius + ball.radius; from.subVectors(ball.center, lit.center);
+      const shades = everything || (Math.abs(from.x * z - from.z * x) / flat < near && Math.abs(from.y * flat - (y * (from.x * x + from.z * z)) / flat) < near);
+      mesh.visible = visible && (inSight || shades); if (!mesh.visible) return; if (seen !== inSight) { seen = inSight; if (seen) mesh.enablePass('opaque'); else mesh.disablePass('opaque'); } made.drawn = clock; mesh.castShadow = !snap && shades; bones.forEach(({ position: p, quaternion: q }, i) => skeleton.setLocalTRS(i, p.x, p.y, p.z, q.x, q.y, q.z, q.w)); }, destroy() { mesh.destroy(); skeleton.destroy(); } };
   }
   /** Smoke, flames and spray: every copy has its own four corners, and the surface of the engine places them in the world. */
   function puffsOf(o, wet) {
@@ -333,12 +367,12 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
     for (const [map, made] of pictures) if (!used.pictures.has(map)) { made.destroy(true); pictures.delete(map); }
   }
 
-  const looked = new THREE.Vector3(), all = new Set();
+  const looked = new THREE.Vector3(), all = new Set(), sight = new THREE.Frustum(), sees = new THREE.Matrix4(), lit = new THREE.Sphere();
   /** Whether the engine shows a thing and everything it is in. Asked once for every picture. */
   function mark(o, visible, everything) { const is = everything || (visible && o.visible); if (is) all.add(o); for (const c of o.children) mark(c, is, everything); }
   const island = {
     api, view3d, camera, water, sky, sun, uniforms: { density, shafts, focus, blur, exposure }, quality: Q, stats,
-    get things() { return things; }, smallBuffers, softEdges,
+    get things() { return things; }, smallBuffers, softEdges, quiet,
     /** Has the light from around and the shadows that are only taken now and then made again with the next `update`. */
     refresh() { litFor = null; wide?.refreshShadows(); snap = true; },
     /** Only for bake.mjs: has a surface translated that this world does not show. */
@@ -350,7 +384,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
      */
     update(seconds, { target, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
       clock++; camera.updateMatrixWorld(); light(); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
-      const { position: p, fov, near, far } = camera, c = view3d.camera; Object.assign(c, { fov, near, far }); c.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked).add(p); c.lookAt({ x: looked.x, y: looked.y, z: looked.z }); heaven.position.set(p.x, p.y, p.z);
+      const { position: p, fov, near, far } = camera, c = view3d.camera; Object.assign(c, { fov, near, far }); c.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked); ahead.copy(looked); looked.add(p); c.lookAt({ x: looked.x, y: looked.y, z: looked.z }); heaven.position.set(p.x, p.y, p.z);
       eyes.scale.value = camera.projectionMatrix.elements[5] / 2; const distance = p.distanceTo(target); focus.value = distance; blur.value = walking ? 0 : Q.blur * THREE.MathUtils.clamp(1.4 - distance / 40, 0, 1);
       // Eyes get used to the dark of a room.
       exposure.value += (EXPOSURE * (indoors ? 1.6 : 1) - exposure.value) * (1 - Math.exp(-passed * 3));
@@ -358,12 +392,13 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
       const { x, y, z } = atmosphere.sunDirection, flat = Math.max(0.01, Math.hypot(x, z)), r = reach / 1.1, side = (r * flat * 2) / (Math.abs(x) + Math.abs(z) || 0.01), high = (r * 2 * (1 - Math.abs(y))) / flat;
       sun.shadow.bounds = Box.fromCenterSize(new Vector3(target.x - x * reach * 2, target.y - y * reach * 2, target.z - z * reach * 2), new Vector3(side, high, side));
       burning.value = 0; if (atmosphere.night > 0.05) { const lit = lampsInSight(view.lights, camera, Q.lamps); lit.forEach((l, i) => lampList[i].fromArray(l)); burning.value = lit.length; }
-      all.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); for (const t of things) t.sync(all.has(t.o)); for (const rest of rests) rest();
+      all.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); sight.setFromProjectionMatrix(sees.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); lit.center.copy(target); lit.radius = reach;
+      for (const t of things) t.sync(all.has(t.o), everything); for (const rest of rests) rest();
       dome.drawn = clock; for (const s of surfaces.values()) if (s.drawn === clock) s.refresh();
       // What swims about is left out of the picture that the sun has of the whole island: that one is only taken now and then.
       snap = false;
     },
-    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); sweep(); water.dispose(); sky.dispose(); busy.delete(renderer); },
+    dispose() { clear(); for (const set of Object.values(used)) set.clear(); view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); behindWater.free(); sweep(); water.dispose(); sky.dispose(); busy.delete(renderer); },
   };
   island.resize(width, height); return island;
 }
