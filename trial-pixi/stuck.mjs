@@ -1,0 +1,7 @@
+// stuck.mjs: the graphics card dies while the shaders are made, and the browser tells of it only when it is asked for something, as Safari 27 does. The app has to go on with WebGL 2 and the same island, once.
+import { open } from './browser.mjs';
+const b = await open(['--enable-unsafe-webgpu']), p = await b.newPage({ viewport: { width: 900, height: 600 } }); let loads = 0; p.on('load', () => loads++);
+await p.addInitScript(() => { const D = GPUDevice.prototype, submit = GPUQueue.prototype.submit; let dead = null; D.createRenderPipelineAsync = function () { dead = this; return new Promise(() => {}); }; GPUQueue.prototype.submit = function (list) { if (dead && !list.length) { const d = dead; dead = null; d.destroy(); return undefined; } return submit.call(this, list); }; });
+await p.goto('http://localhost:5694/app.html?api=webgpu&quality=low&world=town&seed=7'); const well = await p.waitForFunction(() => window.READY && window.__WORLD__ && new URLSearchParams(location.search).get('api') === 'webgl', null, { timeout: 40000 }).then(() => true, () => false); await p.waitForTimeout(2500);
+const s = await p.evaluate(() => ({ engine: document.querySelector('#engine').textContent, world: window.__WORLD__?.world.recipe, seed: window.__WORLD__?.world.seed, waits: !document.querySelector('#wait').hidden })), ok = well && loads === 2 && s.engine.includes('WebGL 2') && s.world === 'town' && s.seed === 7 && !s.waits;
+console.log(JSON.stringify({ loads, ...s }), ok ? 'ok' : 'WRONG'); await b.close(); process.exit(ok ? 0 : 1);

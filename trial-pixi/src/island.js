@@ -5,7 +5,7 @@ import { SOFT, softenEdges } from './edges.js';
 import * as THREE from 'three/webgpu';
 import * as P3 from '@pixi/3d';
 import { BloomEffect } from '@pixi/3d/extras';
-import { Buffer, BufferImageSource, BufferUsage, CompressedSource, RendererType, State, Texture } from 'pixi.js';
+import { Buffer, BufferImageSource, BufferUsage, CompressedSource, isWebKit, RendererType, State, Texture } from 'pixi.js';
 import { Fn, max, pow, property, texture3D, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { lampsInSight, PASSES, QUALITY } from '@engine/render/pipeline.js';
 import { airUniforms, createSky, createSurroundings } from '@engine/render/sky.js';
@@ -44,6 +44,15 @@ class OpenPass extends Pass3D { stage = 'afterOpaque'; build(graph, ctx) { graph
  * `app` is an Application of PixiJS that has been initialised, and `coder` comes from code.js or code-baked.js. `quality` is 'low', 'medium' or 'high'.
  * `camera` belongs to three.js, as the engine reads it: move it, call `update`, and that of PixiJS follows. One island at a time: the engine has one clock.
  */
+// Safari 27 loses the graphics card, now and then, when something is submitted while another command buffer has a pass that was not (github.com/pixijs/pixijs/issues/12344; WebKit has mended it for Safari 28).
+// PixiJS 3D does just that in every picture when the graphics card leaves out what is out of sight, so there the processor does it. submits.mjs counts such submits.
+const CAREFUL = (isWebKit({ from: '27', before: '28' })) || globalThis.CAREFUL === true, CULL = CAREFUL ? 'cpu' : 'gpu';
+/** PixiJS also draws the smaller sizes of a texture that it has just made and that is still empty, in the middle of a picture. They are drawn again once it is filled. */
+function noEmptySizes({ texture }) {
+  const start = texture.initSource, sizes = texture.onUpdateMipmaps; let empty = false; if (Object.hasOwn(texture, 'initSource')) return;
+  texture.initSource = function (source) { const before = empty; empty = !source.resource; try { return start.call(this, source); } finally { empty = before; } };
+  texture.onUpdateMipmaps = function (...a) { if (!empty) sizes.apply(this, a); };
+}
 /** Renderers that show an island: two at once would share its passes and shadows. */
 const busy = new WeakSet();
 export function createIsland(app, { coder, atmosphere, quality = 'high', width, height, plain = false }) {
@@ -62,7 +71,8 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
     const { width: w, height: h, data } = map.image, half = data instanceof Uint16Array, srgb = map.colorSpace === THREE.SRGBColorSpace && map.mipmaps?.length > 1, ready = (from) => { if (half || srgb) return from; const to = from.slice(); for (let i = 0; i < to.length; i += 4) for (let c = 0; c < 3; c++) to[i + c] = to[i + c] * to[i + 3] / 255; return to; }, levels = map.mipmaps?.length > 1 && map.mipmaps.map((l) => ready(l.data));
     const look = { width: w, height: h, format: half ? 'rgba16float' : srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', alphaMode: half || srgb ? 'no-premultiply-alpha' : 'premultiplied-alpha', scaleMode: 'linear', mipmapFilter: 'linear', addressMode: map.wrapS === THREE.RepeatWrapping ? 'repeat' : 'clamp-to-edge', maxAnisotropy: levels ? map.anisotropy : 8 };
     const made = new Texture({ source: levels ? new CompressedSource({ ...look, resource: levels }) : new BufferImageSource({ ...look, resource: ready(data), autoGenerateMipmaps: true }) });
-    pictures.set(map, made); return made;
+    // Sent at once: its smaller sizes are drawn and submitted, and that must not happen while a picture is being drawn (see CAREFUL).
+    renderer.texture.initSource(made.source); pictures.set(map, made); return made;
   }
 
   // Our own light, haze and finish: the passes of the engine, drawn by PixiJS 3D.
@@ -89,6 +99,7 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
   }
   class Finish extends P3.PostEffect { constructor() { super({ stage: 'beforeToneMapping' }); } build(graph, { renderer: r, input, output }) { graph.addPass(new IslandPass(r, 'final', CODE.final, { Color: input, Mist: handles.mist }, output)); } }
 
+  if (CAREFUL && wgsl) noEmptySizes(renderer);
   const view3d = new View3D({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: 'none', passes: [...(wgsl ? [] : [new OpenPass()]), new WaterPass(), ...(plain ? [] : [new Light3D(), ...(Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : []), new Finish()])] }); app.stage.addChild(view3d);
   // One shadow map follows what is looked at. The other holds the whole island, for the shafts of light in the haze and for the sea; it gives no light.
   const sun = new DirectionalLight({ castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04 } }), wide = Q.mist ? new DirectionalLight({ color: 0, intensity: 0, castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04, update: 'manual' } }) : null;
@@ -297,7 +308,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
     const covers = (o) => String(o.material.key).startsWith('cover');
     for (const [shadow, pick] of [[false, (o) => !covers(o)], [false, covers], [true, (o) => o.castShadow || o.name.includes('|')]]) {
       const list = copies.filter(pick), size = list.reduce((n, o) => n + o.instanceMatrix.count, 0); if (!size) continue;
-      const batch = new BatchedMesh3D({ size, cull: 'gpu', instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }); batches.push(batch); let first = 0; const from = things.length; for (const o of list) { things.push(copiesOf(o, batch, shadow, first)); first += o.instanceMatrix.count; } const parts = things.slice(from); rests.push(() => { batch.visible = parts.some((t) => t.shown); }); view3d.root.addChild(batch);
+      const batch = new BatchedMesh3D({ size, cull: CULL, instanceData: { tint: { value: [1, 1, 1, 0], type: 'vec4<f32>' } } }); batches.push(batch); let first = 0; const from = things.length; for (const o of list) { things.push(copiesOf(o, batch, shadow, first)); first += o.instanceMatrix.count; } const parts = things.slice(from); rests.push(() => { batch.visible = parts.some((t) => t.shown); }); view3d.root.addChild(batch);
     }
     stats.copies = copies.reduce((n, o) => n + o.instanceMatrix.count, 0); stats.batches = batches.length;
     if (wide) { const { radius: r } = world, s = r * 1.3; wide.shadow.bounds = new Box(new Vector3(-s, -12, -s), new Vector3(s, 60, s)); wide.refreshShadows(); snap = true; }
@@ -316,6 +327,8 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
   const island = {
     api, view3d, camera, water, sky, sun, uniforms: { density, shafts, focus, blur, exposure }, quality: Q, stats,
     get things() { return things; }, smallBuffers, softEdges,
+    /** Has the light from around and the shadows that are only taken now and then made again with the next `update`. */
+    refresh() { litFor = null; wide?.refreshShadows(); snap = true; },
     /** Only for bake.mjs: has a surface translated that this world does not show. */
     translate(source, geometry) { materialOf(source, geometry, { copies: true }); }, get counts() { return { shapes: shapes.size, materials: surfaces.size, pictures: pictures.size, things: things.length }; }, show, sweep,
     resize(w, h, ratio = 1) { width = w; height = h; view3d.width = w; view3d.height = h; texel.value.set(1 / (w * ratio), 1 / (h * ratio)); aoTexel.value.set(2 / (w * ratio), 2 / (h * ratio)); camera.aspect = w / h; camera.updateProjectionMatrix(); },

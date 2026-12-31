@@ -1,6 +1,6 @@
 // The islands with PixiJS 3D, to look at and walk through: what main.js of the engine does with three.js.
 import * as THREE from 'three/webgpu';
-import { Application, RendererType } from 'pixi.js';
+import { Application, isWebKit, RendererType } from 'pixi.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseSeed } from '@engine/core/random.js';
 import { generateWorld } from '@engine/world/generate.js';
@@ -14,15 +14,18 @@ import { SPOTS } from './spots.js';
 import { createWalker } from '@engine/walk.js';
 import { createCode } from './code-baked.js';
 import { createIsland } from './island.js';
+import { prepare } from './prepare.js';
 
 const params = new URLSearchParams(location.search), $ = (id) => document.querySelector(id), { clamp } = THREE.MathUtils;
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600, quality = params.get('quality') in QUALITY ? params.get('quality') : phone ? 'low' : 'high', ratio = Math.min(devicePixelRatio, QUALITY[quality].pixelRatio);
-const app = new Application(); await app.init({ width: innerWidth, height: innerHeight, resolution: ratio, autoDensity: true, preference: params.get('api') === 'webgl' ? 'webgl' : 'webgpu', antialias: QUALITY[quality].samples > 0, useBackBuffer: true, powerPreference: 'high-performance', backgroundColor: 0xbcd9e6 });
+// Safari 27 loses the graphics card with this picture in WebGPU in many of the openings, and the cause is not known (IPAD.md). There WebGL 2 is first, and ?api=webgpu still asks for the other.
+const SAFARI_27 = isWebKit({ from: '27', before: '28' });
+const app = new Application(); await app.init({ width: innerWidth, height: innerHeight, resolution: ratio, autoDensity: true, preference: ['webgl', 'webgpu'].includes(params.get('api')) ? params.get('api') : SAFARI_27 ? 'webgl' : 'webgpu', antialias: QUALITY[quality].samples > 0, useBackBuffer: true, powerPreference: 'high-performance', backgroundColor: 0xbcd9e6 });
 app.ticker.stop(); document.body.prepend(app.canvas); const api = app.renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl'; $('#engine').textContent = `PixiJS 3D, ${api === 'webgpu' ? 'WebGPU' : 'WebGL 2'}`;
 /** When the graphics card gives up, the page starts again with WebGL 2: the address holds the world. If that gives up too it is left to the visitor, or it would never end. */
 let lost = false;
 function startAgain() { if (lost) return; lost = true; if (api === 'webgl') { $('#lost').hidden = false; return; } const again = new URLSearchParams(location.search); again.set('api', 'webgl'); location.search = again; }
-if (api === 'webgpu') app.renderer.gpu.device.lost.then(({ reason }) => reason !== 'destroyed' && startAgain()); else app.canvas.addEventListener('webglcontextlost', startAgain);
+if (api === 'webgpu') { let leaving = false; addEventListener('pagehide', () => { leaving = true; }); /* Safari says `destroyed` also when its graphics process has gone, and this page never destroys the device. */ app.renderer.gpu.device.lost.then(() => leaving || startAgain()); } else app.canvas.addEventListener('webglcontextlost', startAgain);
 
 const atmosphere = createAtmosphere(), wanted = Number(params.get('hour') ?? atmosphere.hour); atmosphere.setHour(Number.isFinite(wanted) ? wanted : atmosphere.hour);
 const island = createIsland(app, { coder: await createCode(api), atmosphere, quality, width: innerWidth, height: innerHeight }), { camera } = island, controls = new OrbitControls(camera, app.canvas), walker = createWalker(camera, app.canvas);
@@ -38,15 +41,16 @@ function viewFrom({ field, center: c }, away, up, look) {
   }
   const x = c.x + Math.sin(best) * away, z = c.z + Math.cos(best) * away; return new THREE.Vector3(x, Math.max(c.y + up, field.heightAt(x, z) + 3), z);
 }
-let world, view, skipped = 0, before = 0, along = null;
+let world, view, skipped = 0, before = 0, along = null, busy = false;
 /** Makes another world in the place of the one that is shown. */
-function show(recipe, seed) {
+async function show(recipe, seed) {
+  if (busy) return; busy = true; $('#wait').hidden = false; await new Promise((r) => setTimeout(r, 30));
   const started = performance.now(); walk(false); follow(false); const old = view; world = generateWorld(recipe, seed); view = buildWorld(world, { atmosphere }); view.wind = Number($('#wind').value); const built = performance.now();
   island.show(world, view); island.sweep(); old?.dispose();
   const { x, y, z } = world.center; controls.target.set(x, y + 6, z); camera.position.copy(viewFrom(world, 74, 18, 6)); controls.update();
   $('#recipe').value = recipe; $('#seed').value = seed; $('#whale').hidden = !world.whale; history.replaceState(null, '', `?${new URLSearchParams({ ...Object.fromEntries(params), world: recipe, seed })}`);
   // Once with everything, also what is far away or indoors, so that no shader has to be made while somebody plays.
-  step(0, true); app.render(); window.__WORLD__ = { app, island, world, view, camera, controls, walker, atmosphere, show, walk, follow, step, setHour, times: { build: Math.round(built - started), show: Math.round(performance.now() - built) }, get skipped() { return skipped; } };
+  step(0, true); try { await prepare(app.renderer, () => app.render()); } catch (error) { console.warn(error.message); startAgain(); } if (lost) return; island.refresh(); step(0, true); app.render(); busy = false; $('#wait').hidden = true; window.__WORLD__ = { app, island, world, view, camera, controls, walker, atmosphere, show, walk, follow, step, setHour, times: { build: Math.round(built - started), show: Math.round(performance.now() - built) }, get skipped() { return skipped; } };
 }
 /** Swims along with the whale, seen from the open sea with the island behind it, or goes back to where the camera was. */
 function follow(on) {
@@ -81,10 +85,10 @@ $('#hour').oninput = () => atmosphere.setHour(Number($('#hour').value)); $('#win
 $('#quality').onchange = () => { const again = new URLSearchParams(location.search); again.set('quality', $('#quality').value); location.search = again; };
 const resize = () => { app.renderer.resize(innerWidth, innerHeight); island.resize(innerWidth, innerHeight, ratio); }; addEventListener('resize', resize); island.resize(innerWidth, innerHeight, ratio);
 
-const start = params.get('world'); show(start in RECIPES ? start : 'village', parseSeed(params.get('seed'), 26)); $('#wait').hidden = true;
+const start = params.get('world'); await show(start in RECIPES ? start : 'village', parseSeed(params.get('seed'), 26));
 // With `still` a test moves the clock itself, by `step`.
 let last = performance.now(), frames = 0, since = last;
 if (!params.has('still')) requestAnimationFrame(function frame(ms) {
-  if (lost) return; step(clamp((ms - last) / 1000, 0, 0.1)); last = ms; app.render(); if (++frames === 60) { window.__STATS__ = { fps: Math.round(60000 / (performance.now() - since)) }; frames = 0; since = performance.now(); } requestAnimationFrame(frame);
+  if (lost) return; const passed = clamp((ms - last) / 1000, 0, 0.1); last = ms; if (!busy) { step(passed); app.render(); } if (++frames === 60) { window.__STATS__ = { fps: Math.round(60000 / (performance.now() - since)) }; frames = 0; since = performance.now(); } requestAnimationFrame(frame);
 });
 window.SPOTS = SPOTS; window.READY = true;

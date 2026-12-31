@@ -44,7 +44,8 @@ Limits of a picture, after shrinking by 4: PSNR at least 36 dB; mean colour of 4
   Open: the far view is over the limit of 1.3 in both, and with WebGL the street, the far view and the whale have more late frames than three.js. While the day goes on, the light from around is made again
   about once a second, and that frame takes 22 to 137 ms.
 - What made it slow and is mended: a program of its own for the shadow of every surface (52, now one for each kind of solid part), a search through the whole shader at each change of program, and the light from around made again in every frame.
-- Not measured yet: three.js on the Note 9, and the iPad.
+- Not measured yet: three.js on the Note 9.
+- iPad with Safari 27: WebGPU loses the graphics card in many of the openings, cause not known; WebGL 2 is first there, at 16 to 24 frames a second in medium. See IPAD.md.
 
 ## What three.js does today and PixiJS must do too
 

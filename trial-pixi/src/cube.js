@@ -21,7 +21,7 @@ export function createCube(renderer, it, texture, { ground, strength, size = 64 
 @vertex fn vert(@location(0) aPosition: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(aPosition, 0.0, 1.0); }
 @fragment fn frag(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { var look = LOOK; var up = UP; var side = SIDE; let f = i32(at.x / ${S}); let k = i32(at.y / ${S}); let q = (at.xy % vec2<f32>(${S})) / ${S} * 2.0 - 1.0; let c = along(normalize(look[f] - side[f] * q.x - up[f] * q.y))[k]; ${bytes()} }`;
   const fx = new UniformGroup(structure), resources = { fx }; for (const n of it.pictures) { resources[`t${n}`] = texture(n).source; if (wgsl) resources[`t${n}Sampler`] = texture(n).source.style; }
-  const shader = Shader.from({ ...both, resources }), mesh = new Mesh({ geometry: new Geometry({ attributes: { aPosition: [-1, -1, 3, -1, -1, 3] } }), shader }), target = RenderTexture.create({ width: W, height: H, resolution: 1 });
+  const shader = Shader.from({ ...both, resources }), geometry = new Geometry({ attributes: { aPosition: [-1, -1, 3, -1, -1, 3] } }), mesh = new Mesh({ geometry, shader }), target = RenderTexture.create({ width: W, height: H, resolution: 1 });
   renderer.render({ container: mesh, target }); const { pixels } = renderer.texture.getPixels(target), sources = {};
   Object.keys(FACES).forEach((name, f) => {
     const face = new Uint16Array(size * size * 4), [look, up] = FACES[name], side = cross(look, up);
@@ -31,5 +31,6 @@ export function createCube(renderer, it, texture, { ground, strength, size = 64 
     }
     sources[name] = new BufferImageSource({ resource: face, format: 'rgba16float', width: size, height: size, alphaMode: 'no-premultiply-alpha' });
   });
-  mesh.destroy(); target.destroy(true); return CubeTexture.from({ faces: sources, label: 'surroundings' });
+  // A mesh leaves all that it was given, and PixiJS never frees the numbers of a shader by itself.
+  mesh.destroy(); shader.destroy(); geometry.destroy(true); fx.buffer?.destroy(); target.destroy(true); return CubeTexture.from({ faces: sources, label: 'surroundings' });
 }

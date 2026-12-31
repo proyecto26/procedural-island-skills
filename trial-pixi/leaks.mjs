@@ -13,7 +13,7 @@ const api = process.argv[2] ?? 'webgpu', ROUNDS = 10, count = () => {
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--use-angle=metal'] }), p = await b.newPage({ viewport: { width: 900, height: 600 } }), wrong = []; p.on('pageerror', (e) => wrong.push(e.message)); await p.addInitScript(count);
 await p.goto(`http://localhost:5694/app.html?still=1&quality=low&api=${api}`); await p.waitForFunction(() => window.READY, null, { timeout: 60000 }); const cdp = await p.context().newCDPSession(p), rows = [];
 for (let i = 1; i <= ROUNDS; i++) {
-  await p.evaluate(() => { const go = () => { const w = window.__WORLD__; for (let k = 0; k < 4; k++) { w.step(0.05); w.app.render(); } }; for (const r of ['town', 'alpine', 'village']) { window.__WORLD__.show(r, 7); go(); } });
+  await p.evaluate(async () => { const go = () => { const w = window.__WORLD__; for (let k = 0; k < 4; k++) { w.step(0.05); w.app.render(); } }; for (const r of ['town', 'alpine', 'village']) { await window.__WORLD__.show(r, 7); go(); } });
   await p.waitForTimeout(100); await cdp.send('HeapProfiler.collectGarbage'); const { usedSize } = await cdp.send('Runtime.getHeapUsage'); rows.push({ round: i, heap: Math.round(usedSize / 1e6), ...await p.evaluate(() => ({ ...window.LIVE })) }); console.log(JSON.stringify(rows.at(-1)));
 }
 const a = rows[1], z = rows.at(-1); if (!(z.buffers > 10 && z.textures > 5 && z.bytes > 1e6 && z.made > a.made)) wrong.push('nothing was counted');

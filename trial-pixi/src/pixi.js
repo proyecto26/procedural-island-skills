@@ -9,6 +9,7 @@ import { createAtmosphere } from '@engine/render/sky.js';
 import { createWalker } from '@engine/walk.js';
 import { codesFrom } from './code-baked.js';
 import { createIsland } from './island.js';
+import { prepare } from './prepare.js';
 
 export const recipes = Object.keys(RECIPES);
 const USUAL = { webgpu: () => new URL('./code-webgpu.json', import.meta.url), webgl: () => new URL('./code-webgl.json', import.meta.url) };
@@ -27,10 +28,11 @@ export async function createIslands(app, { recipe = 'village', seed = 26, qualit
     root: island.view3d.root,
     /** The place and data of the island: `center`, `radius`, `buildings`, `whale` and more. Plain numbers. */
     get world() { return world; }, get seconds() { return seconds; }, get walker() { return walker; }, get hour() { return atmosphere.hour; }, set hour(h) { atmosphere.setHour(h); }, get wind() { return blowing; }, set wind(w) { blowing = w; view.wind = w; },
-    /** Grows another island in the place of this one. The same recipe and seed always give the same. */
-    show(name, number) {
+    /** Grows another island in the place of this one, and is done when all its shaders are ready. The same recipe and seed always give the same. */
+    async show(name, number) {
       if (!RECIPES[name]) throw new Error(`No recipe is called ${name}: ${recipes.join(', ')}`); walker?.leave(); const old = view; world = generateWorld(name, parseSeed(number, 26)); view = buildWorld(world, { atmosphere }); view.wind = blowing; island.show(world, view); island.sweep(); old?.dispose();
-      const { center: c } = world; islands.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z }); islands.update(0, { everything: true }); return world;
+      const { center: c } = world; islands.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z }); islands.update(0, { everything: true });
+      await prepare(app.renderer, () => app.render()); island.refresh(); return world;
     },
     /** Puts the eye at one place and turns it to another. */
     look(eye, to) { target.set(to.x, to.y, to.z); camera.position.set(eye.x, eye.y, eye.z); camera.lookAt(target); },
@@ -48,5 +50,5 @@ export async function createIslands(app, { recipe = 'village', seed = 26, qualit
     resize(w, h) { island.resize(w, h, app.renderer.resolution); },
     dispose() { walker?.dispose(); island.dispose(); view.dispose(); },
   };
-  islands.show(recipe, seed); return islands;
+  await islands.show(recipe, seed); return islands;
 }
