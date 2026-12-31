@@ -140,19 +140,22 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   view3d.root.addChild(sun); if (wide) view3d.root.addChild(wide); const ahead = new THREE.Vector3(0, 0, -1), quiet = !wide || onlyShadow(view3d, wide, camera.position, ahead);
 
   /** The light from all around, as a cube texture that PixiJS 3D filters by itself. It has no strength of its own there, so that is in the picture. */
-  const AROUND = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color(); let litFor = null, snap = false;
+  const AROUND = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values), tint = new THREE.Color(), around = { value: new THREE.Vector3(1, 1, 1) }, whole = new THREE.Vector3(1, 1, 1); let litFor = null, snap = false;
+  /** About how strong the light from around is now, for red, green and blue. */
+  const strongNow = (to) => { const { top, horizon } = surroundings.update().air; return to.set(top.r, top.g, top.b).multiplyScalar(0.4).add({ x: horizon.r * 0.6, y: horizon.g * 0.6, z: horizon.b * 0.6 }).multiplyScalar(atmosphere.ambient); };
   // PixiJS filters a new cube with 1024 looks for each of its pixels, and the wide shadows draw the whole island. While the hour goes on slowly, as in a game with days, both are only made again after STEP hours, not in every picture while somebody drags it, and once more when it stands still.
+  // In between `around` makes up for how much brighter or darker the sky has become. At dusk that is 6 % in a tenth of an hour, which would be seen as a step.
   const STEP = 0.1; let last = null, since = 0;
   function light() {
     const { hour } = atmosphere, still = hour === last, far = Math.abs(hour - litFor); last = hour; since++; if (litFor === hour) return;
     sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; eyes.strength.value = atmosphere.strength; const { x, y, z } = atmosphere.sunDirection, turn = (l) => { l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); }; turn(sun);
-    if (litFor !== null && !still && far < 1 && (far < STEP || since < 6)) return; litFor = hour; since = 0; surroundings.update();
+    if (litFor !== null && !still && far < 1 && (far < STEP || since < 6)) { strongNow(around.value).divide(whole); return; } litFor = hour; since = 0; strongNow(whole); around.value.set(1, 1, 1);
     const old = view3d.environment; view3d.environment = createCube(renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient }); old?.destroy(true);
     if (wide) { turn(wide); wide.refreshShadows(); snap = true; }
   }
 
   // Materials.
-  const { ROOM, WHALE, sunBit, withClouds } = createShade(api, coder), LIVE = new Map(Object.entries({ uTime: 'uClock', uNight: 'uDark' }).map(([k, n]) => [SHARED[k], n])), VALUES = Object.fromEntries([...LIVE].map(([n, name]) => [name, () => n.value]));
+  const { ROOM, WHALE, sunBit, withClouds } = createShade(api, coder, around), LIVE = new Map(Object.entries({ uTime: 'uClock', uNight: 'uDark' }).map(([k, n]) => [SHARED[k], n])), VALUES = Object.fromEntries([...LIVE].map(([n, name]) => [name, () => n.value]));
   const surfaces = new Map(), bits = new Map(), bitOf = (bit) => { if (!bits.has(bit.name)) bits.set(bit.name, bit); return bits.get(bit.name); };
   /** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. The parts of houses do not read `uv`, which only some of their shapes have. */
   const idOf = (source, geometry, copies) => [[...new Set([source.key, source.name])].filter(Boolean).join('/'), copies ? 'copies' : 'one', ...Object.entries(geometry.attributes).filter(([n]) => n !== 'uv' || !geometry.attributes.floorY).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`).sort()].join('|');
