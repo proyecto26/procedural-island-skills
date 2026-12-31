@@ -48,5 +48,5 @@ Still to do, in this order:
 5. The far view with WebGPU, then WebGL.
 6. For step 6: a table of browser, API and quality; Edge is measured on its own or left out. For step 7: one list with every expected case, hash and raw number. `leaks.mjs` counts programs. The light of the hour gets a check for jumps.
 
-## For the owner, before step 7
-Whether 0.3.0 includes a package on npm (today it is version 0.0.0 and private) or only the code in the repo.
+## Decided by the owner, 2026-12-31
+0.3.0 is released as code in the repo only, without a package on npm. So the check from outside in step 7 installs from the repo, in the way its documentation says.
