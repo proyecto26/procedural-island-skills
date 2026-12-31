@@ -10,14 +10,14 @@ Rules: native objects, materials, lights and shadows of each engine. Only the pa
 
 - The engine (`skills/procedural-worlds/assets/engine/src`) makes three.js objects with TSL materials. Materials name their values in `userData.values`.
 - `src/island.js` mirrors them in PixiJS: meshes, batches (`BatchedMesh3D`), materials (`Material3D` with shader bits, `src/shade.js`), lights, shadows, passes, whale, spray and petals. `src/app.js` is the app: orbit, walk, whale, hour, wind, islands, quality.
-- `src/pixi.js` is what a game gets: `createIslands(app, { recipe, seed, quality, hour, wind, codes })`. `build.mjs package` writes it to `out/package` with the two files of shaders; `pixi.js` and `@pixi/3d` are peers. `example/` is a small game made with it, built outside this repo.
-- `src/extract.js`, `src/passes.js`, `src/code.js` translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders. `bake.mjs` writes 86 pieces for each API to `out/code-<api>.json`: every surface, outdoors and in rooms, whatever the seed. `build.mjs` makes bundles in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
+- `src/pixi.js` is what a game gets: `createIslands(app, { recipe, seed, quality, hour, wind, codes })`. `npm run build` writes it to `dist/` with the two files of shaders; `pixi.js` and `@pixi/3d` are peers. `example/` is a small game made with it, built outside this repo.
+- `bake/extract.js`, `src/passes.js`, `bake/code.js` translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders. `bake.mjs` writes 86 pieces for each API to `dist/code-<api>.json`: every surface, outdoors and in rooms, whatever the seed. `build.mjs` makes bundles in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
 - Two files reach into PixiJS 3D 0.2.1 and step aside with another version: `src/smallbuffers.js` (a small uniform buffer for each material, as one large one costs 2.5 times the frame with WebGL on a Mac) and `src/edges.js` (alpha to coverage, for the edges of leaves).
 - PixiJS chooses WebGPU, or WebGL 2 where there is none; the page reads the API from the renderer that was opened.
 
 ## Tools
 
-Each ends with 1 when something is wrong. `run.sh` starts the server they need.
+Each ends with 1 when something is wrong. `npm run serve &` in `assets/pixijs` starts the server they need, and they are run from there.
 
 | Tool | What it proves |
 |---|---|
@@ -25,6 +25,10 @@ Each ends with 1 when something is wrong. `run.sh` starts the server they need.
 | `play.mjs`, `life.mjs` | The app as a person uses it; fingers, sizes of the window, quality, and a graphics card that gives up: one new start with WebGL 2, never a second |
 | `leaks.mjs` | Ten rounds through the islands: objects and bytes on the graphics card and the heap are what they were after the second |
 | `speed.mjs` | Against three.js in short blocks that take turns, without the limit of the screen, and late frames at 60 Hz; also as the day goes on |
+| `day.mjs` | That the light goes on evenly while the hour does, without steps that three.js does not have |
+| `start.mjs` | From opening the public page to the first picture that shows an island and turns when dragged, against three.js |
+| `whale.mjs`, `look-up.mjs` | The whale and the sky in many looks one after the other, where still pictures miss a part that comes and goes |
+| `site.mjs`, `site-play.mjs` | The public page with both engines side by side, and what a visitor does with its switch |
 | `game.mjs <folder>` | The small game made with the package |
 
 Limits of a picture, after shrinking by 4: PSNR at least 36 dB; mean colour of 40 regions within 2.5 of 255 on average and none beyond 9; no square of 24 pixels beyond 20. They come from the fault that was hardest to find: beams of sun without shade, a real mistake that the first limits (26 dB, 8, 16) let pass.

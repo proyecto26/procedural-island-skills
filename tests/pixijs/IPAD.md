@@ -1,5 +1,7 @@
 # PixiJS 3D with WebGPU on an iPad: evidence, plan and open doubts
 
+The tools named here (`repro/`, `ipad*.mjs`, `submits.mjs`, `tiny.mjs`) served once and are in the history at `db63c72`, in `trial-pixi/`.
+
 Device: iPad Pro 12.9 (6th generation, M2), iPadOS 27.2.1, Safari 27.2, driven by safaridriver in one window. pixi.js 8.24.0, @pixi/3d 0.2.1. Same page address for both engines, canvas 1988x1383 (medium) and 2385x1659 (high).
 
 ## Measured
@@ -23,7 +25,7 @@ Device: iPad Pro 12.9 (6th generation, M2), iPadOS 27.2.1, Safari 27.2, driven b
 The app starts with WebGL 2 in Safari 27, and `?api=webgpu` still asks for WebGPU. It is a precaution, not a cure: WebGL 2 draws 16 to 24 frames a second there, below the 60 that PLAN.md asks for. The package takes the renderer that the game made, so there the game chooses.
 Codex (request_major_revision, 0.97) asks for: a set number of openings and a loss rate that is good enough, frames counted from real pictures with the API checked, and the look compared for each choice. None of this is done yet, so PixiJS stays out of `main` and of the selector.
 
-## A small scene without the island (2026-12-31, `repro/`)
+## A small scene without the island (2026-12-31; its files are in the history at `db63c72`, `trial-pixi/repro/`)
 All on the same iPad, Safari 27.2. Every opening is in `out/repro-ipad.jsonl`.
 1. `cull: 'gpu'` submits once in every picture while a pass is open (195 of 195 in Chrome), yet boxes stayed in every opening: 400 to 100 000 copies, up to 640 shapes, shadows, bloom, MSAA. So those submits alone do not lose the card, and there is nothing to report to PixiJS 3D about them.
 2. Safari needs about 0.85 s for every new program of PixiJS 3D: 5 materials 4.2 s, 10 materials 8.4 to 9.0 s, 30 materials 16 s and more, with the page frozen all that time. The same 10 again: 53 ms. With WebGL: 2.8 s. Chrome on the Mac: 1.5 s.
