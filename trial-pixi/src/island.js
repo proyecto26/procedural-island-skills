@@ -149,7 +149,8 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
     const vertex = { [own.bends ? 'storeAccess' : 'beforeTransform']: code };
     return bitOf({ name: `${name}_shape`, level: 'shape', ...(it.early.length && { textures: lower(it.early) }), attributes, interStage: it.types, bindings, ...stage(wgsl ? { header: it.vertexHeader, vertex } : { vertex: { header: it.vertexHeader, ...vertex } }) });
   }
-  const FAR = { name: 'farAway', ...stage({ vertex: { afterTransform: wgsl ? 'clipPosition.z = clipPosition.w * 0.9999999;' : 'gl_Position.z = gl_Position.w * 0.999999;' } }) };
+  // Just nearer than the far limit. Closer to it, rounding on the graphics card takes parts of the sky beyond it, and they are missing for a moment. `seeDepth` in passes.js takes for sky what is about as far.
+  const FAR = { name: 'farAway', ...stage({ vertex: { afterTransform: wgsl ? 'clipPosition.z = clipPosition.w * 0.9999993;' : 'gl_Position.z = gl_Position.w * 0.999999;' } }) };
   // The edge of a leaf is a pixel wide and lies around an alpha of 0.42, as in three.js. In shadows it is cut there. The alpha is only how much of the pixel is covered, so the colour that PixiJS multiplies by it is divided first.
   const leafCut = (name, code, more) => ({ name, requires: [P3.alphaMaskBit], ...stage({ fragment: { material: code, ...more } }) }), HARD = leafCut('leafHard', 'if ( baseTex.a <= 0.42 ) { discard; }');
   const EDGE = leafCut('leafEdge', `/* ${SOFT} */ { ${wgsl ? 'let' : 'float'} wide = max( fwidth( baseTex.a ), 0.00001 ); alpha = smoothstep( 0.42 - wide * 0.5, 0.42 + wide * 0.5, baseTex.a ); if ( alpha <= 0.05 ) { discard; } }`, { end: 'finalColor = finalColor / alpha;' });

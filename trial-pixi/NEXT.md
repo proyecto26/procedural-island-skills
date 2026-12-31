@@ -66,3 +66,9 @@ On that iPhone both APIs start with PixiJS (WebGPU 3.0 s, WebGL 2 19.9 s the fir
 ## The whale on narrow windows (2026-12-31)
 
 Found on the same iPhone: following the whale showed its spray but not the whale. PixiJS 3D works out the sphere that says whether a shape is in sight once, when the shape is made. We widened only the box afterwards, so PixiJS took the whale to be in the middle of the island and left it out whenever that was not in the picture, as in a narrow window. `endless` in `island.js` now sets the sphere too. `site.mjs` has eight more views in a narrow window: `thin-whale`, `thin-walk` and `turn-0` to `turn-300`; the first one failed before and the others did not.
+
+## Black parts in the sky (2026-12-31)
+
+Found on the Mac, on foot, looking up: black parts of the sky for a picture or two, in other places each time. Only with WebGPU. The sky was put 1e-7 from the far limit of the depth buffer. Rounding on the graphics card took some of its triangles beyond that, and they were not drawn. It is now 7e-7 from it, and `seeDepth` takes what is within 1.5e-6 for sky, as with WebGL.
+
+`look-up.mjs` compares 1500 looks at the sky with three.js: 23 with a hole before, none now, with both APIs and also with two pixels for one (WebGPU). Still pictures did not show this, so run it after any change of depth or sky.
