@@ -31,6 +31,23 @@ if (process.argv[2] === 'package') {
   await writeFile(`${to}/package.json`, `${JSON.stringify({ name: 'procedural-islands-pixi', version: '0.0.0', private: true, license: 'MIT', type: 'module', exports: { '.': './pixi.js', './code-webgpu.json': './code-webgpu.json', './code-webgl.json': './code-webgl.json' }, files: ['pixi.js', 'code-webgpu.json', 'code-webgl.json'], peerDependencies: { '@pixi/3d': d['@pixi/3d'], 'pixi.js': d['pixi.js'] } }, null, 2)}\n`);
   console.log('package', Object.values(metafile.outputs)[0].bytes, 'bytes from', files.length, 'files'); process.exit(0);
 }
+// The public page with PixiJS: `node build.mjs site <checkout of gh-pages>` puts pixi.js and the shaders beside its page.js. All of the page is in it as it is there, except what draws: that comes from site/.
+if (process.argv[2] === 'site') {
+  const { readdir } = await import('node:fs/promises'), root = process.argv[3], code = (await readdir(root)).filter((n) => /^v\d+$/.test(n)).sort((a, b) => b.slice(1) - a.slice(1))[0], to = `${root}/${code}`;
+  const page = { name: 'page', setup(b) {
+    // islands.js has begun with the first island long before this file is there, so both use the same one.
+    b.onResolve({ filter: /^\.\/islands\.js$/ }, ({ path }) => ({ path, external: true })); b.onResolve({ filter: /^\.\/(stage|letters)\.js$/ }, ({ path }) => ({ path: `${here}/site/${path.slice(2)}` }));
+    b.onResolve({ filter: /^\.\/engine\// }, ({ path, importer }) => (importer.startsWith(`${to}/`) ? { path: path.replace('./engine', engine) } : undefined));
+  } };
+  const { metafile } = await build({ ...both, entryPoints: [`${to}/page.js`], outfile: `${to}/pixi.js`, plugins: [page, sole], minify: true, metafile: true, legalComments: 'none', banner: { js: '// The page with PixiJS and PixiJS 3D instead of three.js, made by trial-pixi/build.mjs on the branch feat/pixi. Licenses: pixi.LICENSE.txt.' } });
+  const files = Object.keys(metafile.inputs), wrong = files.filter((n) => /three\.(webgpu|tsl|module)|three\/src/.test(n)); if (wrong.length) throw new Error(`does not belong in the page: ${wrong}`);
+  for (const api of ['webgpu', 'webgl']) await copyFile(`${here}/out/code-${api}.json`, `${to}/code-${api}.json`);
+  // Everything that came along keeps its license.
+  const owners = [...new Set(Object.entries(Object.values(metafile.outputs)[0].inputs).filter(([, { bytesInOutput: n }]) => n).map(([f]) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(f)?.[1]).filter(Boolean))].sort(), texts = [];
+  for (const dir of owners) { const { name, version, license } = JSON.parse(await readFile(`${dir}/package.json`)), file = (await readdir(dir)).find((n) => /^licen[sc]e/i.test(n)); if (!file) console.log(`no license file: ${name} (${license})`); texts.push(`${name} ${version}\n\n${file ? (await readFile(`${dir}/${file}`, 'utf8')).trim() : license}\n`); }
+  await writeFile(`${to}/pixi.LICENSE.txt`, texts.join(`\n${'-'.repeat(60)}\n\n`));
+  console.log(`${code}/pixi.js`, Object.values(metafile.outputs)[0].bytes, 'bytes'); process.exit(0);
+}
 // The lab: the same app with switches in its address, to find which part a browser cannot stand. See repro/lab.mjs.
 if (process.argv[2] === 'lab') {
   const { switches } = await import('./repro/lab.mjs'); await build({ ...both, entryPoints: [`${here}/src/app.js`], outfile: `${here}/out/lab.js`, plugins: [switches, sole], minify: true });

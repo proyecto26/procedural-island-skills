@@ -42,7 +42,7 @@ class OpenPass extends Pass3D { stage = 'afterOpaque'; build(graph, ctx) { graph
 
 /**
  * `app` is an Application of PixiJS that has been initialised, and `coder` comes from code.js or code-baked.js. `quality` is 'low', 'medium' or 'high'.
- * `camera` belongs to three.js, as the engine reads it: move it, call `update`, and that of PixiJS follows. One island at a time: the engine has one clock.
+ * `camera` belongs to three.js, as the engine reads it, and may come from the caller: move it, call `update`, and that of PixiJS follows. One island at a time: the engine has one clock.
  */
 // Safari 27 loses the graphics card, now and then, when something is submitted while another command buffer has a pass that was not (github.com/pixijs/pixijs/issues/12344; WebKit has mended it for Safari 28).
 // PixiJS 3D does just that in every picture when the graphics card leaves out what is out of sight, so there the processor does it. submits.mjs counts such submits.
@@ -60,9 +60,9 @@ export function createIsland(app, options) {
   // A start that fails, as for want of a shader, leaves nothing behind, so that a game can try again.
   try { return open(app, options, undo); } catch (error) { for (const back of undo.reverse()) back(); busy.delete(renderer); throw error; }
 }
-function open(app, { coder, atmosphere, quality = 'high', width, height, plain = false }, undo) {
+function open(app, { coder, atmosphere, quality = 'high', width, height, plain = false, camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500) }, undo) {
   const { renderer } = app, api = renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl', wgsl = api === 'webgpu', Q = QUALITY[quality], node = (v) => uniform(v), stage = (code) => ({ [wgsl ? 'gpu' : 'gl']: code });
-  const camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500); if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
+  if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
   const smallBuffers = giveSmallBuffers(renderer), softEdges = softenEdges(renderer);
   const water = createWater({ atmosphere }), sky = createSky(atmosphere), surroundings = createSurroundings(atmosphere), used = { shapes: new Set(), materials: new Set(), pictures: new Set() }; undo.push(() => { water.dispose(); sky.dispose(); });
 
