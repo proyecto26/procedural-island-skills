@@ -182457,7 +182457,7 @@ return RESULT.xyz;
     resources[`t${n2}`] = texture2(n2).source;
     if (wgsl2) resources[`t${n2}Sampler`] = texture2(n2).source.style;
   }
-  const shader = Shader.from({ ...both, resources }), mesh = new Mesh2({ geometry: new Geometry({ attributes: { aPosition: [-1, -1, 3, -1, -1, 3] } }), shader }), target = RenderTexture.create({ width: W2, height: H3, resolution: 1 });
+  const shader = Shader.from({ ...both, resources }), geometry = new Geometry({ attributes: { aPosition: [-1, -1, 3, -1, -1, 3] } }), mesh = new Mesh2({ geometry, shader }), target = RenderTexture.create({ width: W2, height: H3, resolution: 1 });
   renderer.render({ container: mesh, target });
   const { pixels } = renderer.texture.getPixels(target), sources2 = {};
   Object.keys(FACES).forEach((name, f2) => {
@@ -182473,6 +182473,9 @@ return RESULT.xyz;
     sources2[name] = new BufferImageSource({ resource: face, format: "rgba16float", width: size2, height: size2, alphaMode: "no-premultiply-alpha" });
   });
   mesh.destroy();
+  shader.destroy();
+  geometry.destroy(true);
+  fx.buffer?.destroy();
   target.destroy(true);
   return CubeTexture2.from({ faces: sources2, label: "surroundings" });
 }
@@ -183130,6 +183133,12 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } } };
     },
     smallBuffers,
     softEdges,
+    /** Has the light from around and the shadows that are only taken now and then made again with the next `update`. */
+    refresh() {
+      litFor = null;
+      wide?.refreshShadows();
+      snap = true;
+    },
     /** Only for bake.mjs: has a surface translated that this world does not show. */
     translate(source5, geometry) {
       materialOf(source5, geometry, { copies: true });
