@@ -1,0 +1,21 @@
+{
+  "name": "procedural-islands-pixi-source",
+  "version": "0.3.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "bake": "node bake.mjs",
+    "serve": "node build.mjs pages && node serve.mjs"
+  },
+  "dependencies": {
+    "@pixi/3d": "0.2.1",
+    "esbuild": "0.28.2",
+    "pixi.js": "8.24.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.52.0"
+  }
+}

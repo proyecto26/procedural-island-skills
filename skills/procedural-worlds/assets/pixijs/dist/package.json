@@ -1,0 +1,21 @@
+{
+  "name": "procedural-islands-pixi",
+  "version": "0.3.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./pixi.js",
+    "./code-webgpu.json": "./code-webgpu.json",
+    "./code-webgl.json": "./code-webgl.json"
+  },
+  "files": [
+    "pixi.js",
+    "code-webgpu.json",
+    "code-webgl.json"
+  ],
+  "peerDependencies": {
+    "@pixi/3d": "0.2.1",
+    "pixi.js": "8.24.0"
+  }
+}

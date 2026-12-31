@@ -5,3 +5,6 @@ dist/
 .idea/
 .vscode/
 skills/*-workspace/
+
+# The package for games is made here, but it is what a game copies.
+!skills/procedural-worlds/assets/pixijs/dist/

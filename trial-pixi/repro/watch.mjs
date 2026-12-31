@@ -1,4 +1,0 @@
-// node ipad.mjs repro/watch.mjs <address part> [seconds]: like compile.mjs, for the small scene.
-export default async ({ go, run, wait, log }) => { const [q, s = 40] = process.argv.slice(3), start = Date.now(); await go(`https://proyecto26.com/procedural-island-skills/trial-pixi/repro.html?${q}&v=${Date.now()}`);
-  while (Date.now() - start < s * 1000) { const t = Date.now(); let it; try { it = await run('return { ...STATE }'); } catch (e) { log(((Date.now() - start) / 1000).toFixed(1), 'ENDED', e.message.slice(0, 80)); return; }
-    const last = Date.now() - start > s * 1000 - 1500, over = it.lost || it.pictures > 100; if (over || last || Date.now() - t > 500) log(((Date.now() - start) / 1000).toFixed(1).padStart(5), `answer ${Date.now() - t} ms`, `pictures ${it.pictures} pipelines ${it.pipelines} longest ${it.longest} ms`, it.lost ? 'LOST ' + JSON.stringify(it.lost) : ''); if (over) return; await wait(700); } };
