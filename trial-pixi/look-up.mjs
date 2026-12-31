@@ -2,7 +2,7 @@
 import { open } from './browser.mjs';
 const at = process.env.SITE ?? 'http://localhost:8791/', FINE = Number(process.env.FINE ?? 1), N = 1500, b = await open(); let bad = 0;
 async function look(engine, api) {
-  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: FINE, reducedMotion: 'reduce' }); await p.goto(`${at}?quality=high&${api}${engine === 'pixi' ? '&pixi=try' : ''}`); await p.waitForFunction(() => window.__READY__, null, { timeout: 60000 });
+  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: FINE, reducedMotion: 'reduce' }); await p.goto(`${at}?quality=high&renderer=${api}${engine === 'pixi' ? '&engine=pixi&try' : ''}`); await p.waitForFunction(() => window.__READY__, null, { timeout: 60000 });
   const black = await p.evaluate(async (N) => {
     const v = window.__WORLD__; await v.idle; v.setMode('walk'); v.loop(null); const W = 80, H = 50, x = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true }), all = new Uint8Array(N * W * H); let s = 1; const next = () => (s = (s * 16807) % 2147483647) / 2147483647;
     v.frame(60000); const { camera } = v, from = camera.position.clone(), target = from.clone();
