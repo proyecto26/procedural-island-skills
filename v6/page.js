@@ -3,20 +3,23 @@ import * as THREE from 'three/webgpu';
 import { createCover } from './cover.js';
 import { parseSeed } from './engine/core/random.js';
 import { began, first, generate, wanted } from './islands.js';
+import { engine } from './stage.js';
 import { createStick } from './stick.js';
 import { createViewer } from './viewer.js';
 
 /* global SHOWN, shapeOf -- index.html has them, for what it does before this file arrives */
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
-/** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. */
-const USUAL = navigator.vendor.startsWith('Apple') ? 'webgpu' : undefined;
+/** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. There PixiJS often loses the graphics card with WebGPU. */
+const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine === 'pixi', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined;
+/** PixiJS is offered where it was found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?pixi`. */
+const PIXI_TOO = OWN || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
 let touch = matchMedia('(pointer: coarse)').matches; body.classList.toggle('touch', touch);
 
-/** What the address asks for. What it leaves out or gets wrong is as usual. `webgpu` and `webgl` say what to draw with. */
+/** What the address asks for. What it leaves out or gets wrong is as usual. `webgpu` and `webgl` say what to draw with, and `pixi` with which engine: index.html has read that. */
 function address() {
   const q = new URLSearchParams(location.search), hour = Number(q.get('hour') ?? NaN);
   return { ...wanted(), hour: hour >= 0 && hour <= 24 ? Math.round(hour * 10) / 10 : HOUR, quality: STEPS.find((name) => name === q.get('quality')), prefer: ['webgl', 'webgpu'].find((name) => q.has(name)), photo: q.get('photo') };
@@ -59,17 +62,18 @@ function close(recipe, seed) {
 }
 /** Puts the camera where the island makes a good cover. */
 function compose() {
-  if (!cover) { cover = createCover(viewer, 'Grenze, Georgia, serif'); viewer.scene.add(cover.group); }
+  if (!cover) { cover = createCover(viewer, 'Grenze, Georgia, serif'); }
   cover.write(named(island.recipe), island.seed, shape === 'tall'); cover.compose(viewer.world); swayed = 0; laid = { shape, width: stage.clientWidth, height: stage.clientHeight };
 }
 
 /** Says which island the controls stand for. */
 function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if (b.value === recipe) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
 /** Ends in the fog, or on a photo, with the controls ready for another try. */
-function fail(words) { failed = true; window.__READY__ = false; viewer.renderer.setAnimationLoop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
-/** Where WebGPU fails WebGL 2 may still do. The address holds the island, so the page starts again with that. */
-const startAgain = () => drawWith('webgl');
-function drawWith(api) { const q = new URLSearchParams(location.search); q.delete('webgpu'); q.delete('webgl'); q.set(api, ''); turns++; location.replace(`?${q}`); }
+function fail(words) { failed = true; window.__READY__ = false; viewer.loop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
+/** Where WebGPU fails WebGL 2 may still do, and where PixiJS fails with that too, three.js. The address holds the island, so the page starts again with that. */
+const canAgain = () => viewer.webgpu || OWN, startAgain = () => (viewer.webgpu ? drawWith('webgl') : useEngine('three'));
+function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; location.replace(`?${q}`); }
+const drawWith = (api) => reopen((q) => { q.delete('webgpu'); q.delete('webgl'); q.set(api, ''); }), useEngine = (next) => reopen((q) => { if (next === 'pixi') q.set('pixi', ''); else q.delete('pixi'); });
 /** Whether this device can also draw with the one that is not at work. WebGPU that has worked in this visit is always offered: just after a change, a browser may say that it has none. */
 const worked = (now) => { try { if (now) sessionStorage.webgpu = 1; return !!sessionStorage.webgpu; } catch { return false; } };
 async function hasOther() {
@@ -81,12 +85,14 @@ async function hasOther() {
 }
 /** Tells what draws the island, and lets visitors choose where there is a choice. */
 async function showApi() {
-  const own = viewer.webgpu ? 'webgpu' : 'webgl', names = { webgpu: 'WebGPU', webgl: 'WebGL 2' }; $('api').textContent = names[own]; $('gpu').textContent = ` Here it is ${names[own]}.`;
-  if (await hasOther()) $('api').replaceChildren(...Object.entries(names).map(([api, name]) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => { if (api !== own) drawWith(api); } }); b.setAttribute('aria-pressed', api === own); return b; }));
+  const own = viewer.webgpu ? 'webgpu' : 'webgl', names = { webgpu: 'WebGPU', webgl: 'WebGL 2' };
+  const choice = (id, all, now, choose) => $(id).replaceChildren(...Object.entries(all).map(([key, name]) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => { if (key !== now) choose(key); } }); b.setAttribute('aria-pressed', key === now); return b; }));
+  $('api').textContent = names[own]; if (OWN) $('gpu').textContent = `Its three.js engine draws this page too. You are looking at a preview of the one for PixiJS, with ${names[own]}.`; else $('gpu').append(` Here it is ${names[own]}.`);
+  if (PIXI_TOO) choice('engine', { three: 'three.js', pixi: 'PixiJS' }, engine, useEngine); if (await hasOther()) choice('api', names, own, drawWith);
 }
-/** The graphics card gave up. After WebGL 2 there is nothing else. */
+/** The graphics card gave up. After WebGL 2 with three.js there is nothing else. */
 function stopped({ api }) {
-  if (api === 'WebGPU') startAgain(); else if (viewer) { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; }
+  if (viewer && canAgain()) startAgain(); else if (api === 'WebGPU') drawWith('webgl'); else if (viewer) { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; }
 }
 /** Brings an island. Whoever asks for another one meanwhile gets that: after every wait, an older turn gives way. */
 async function grow(recipe, seed) {
@@ -96,18 +102,18 @@ async function grow(recipe, seed) {
   try {
     const world = await made; await covered; await letters; await viewer.idle; if (turn !== turns) return;
     if (!world) { fail(`No island grows from the number ${seed}. Try another one.`); return; }
-    viewer.renderer.setAnimationLoop(null); viewer.show(world); untouched = asked.photo === null; compose(); await viewer.prepare();
+    viewer.loop(null); viewer.show(world); untouched = asked.photo === null; compose(); await viewer.prepare();
     for (;;) {
       if (turn !== turns) return;
       // The window may have changed since.
       if (laid.width !== stage.clientWidth || laid.height !== stage.clientHeight) compose();
       viewer.frame(performance.now()); if (!viewer.blank()) break;
       // What a graphics card cannot draw it may still draw plainly.
-      if (viewer.webgpu) throw new Error('The picture is empty');
+      if (canAgain()) throw new Error('The picture is empty');
       if (viewer.quality === 'low') { fail(`${photo.classList.contains('ready') ? 'This is a photo. ' : ''}Your graphics card could not draw the living island.`); return; } await viewer.setQuality('low');
     }
-    island.seconds = away ? 0 : (performance.now() - since) / 1000; $('walk').disabled = false; $('whale').disabled = !world.whale; body.classList.remove('growing'); tell(); rest(); viewer.renderer.setAnimationLoop(draw); window.__READY__ = true; // for tools/photos.sh
-  } catch (error) { console.error(error); if (turn !== turns) return; if (viewer.webgpu) startAgain(); else fail('This island could not be drawn. Load the page again, or try another one.'); }
+    island.seconds = away ? 0 : (performance.now() - since) / 1000; $('walk').disabled = false; $('whale').disabled = !world.whale; body.classList.remove('growing'); tell(); rest(); viewer.loop(draw); window.__READY__ = true; // for tools/photos.sh
+  } catch (error) { console.error(error); if (turn !== turns) return; if (canAgain()) startAgain(); else fail('This island could not be drawn. Load the page again, or try another one.'); }
 }
 function visit(recipe, seed) {
   const same = recipe === island.recipe && seed === island.seed;
@@ -125,7 +131,7 @@ function setHour(hour) {
 let times = [], shown = 0, late = 0, coarse = 1;
 function rest() { times = []; shown = 0; late = 0; }
 /** The last picture stays while the shaders for it are made. */
-function plainer(quality, scale) { viewer.setQuality(quality, scale).then(rest, (error) => { console.error(error); if (viewer.webgpu) startAgain(); }); }
+function plainer(quality, scale) { viewer.setQuality(quality, scale).then(rest, (error) => { console.error(error); if (canAgain()) startAgain(); }); }
 function keepUp(ms) {
   if (asked.quality || asked.photo !== null || viewer.busy) return;
   if (shown) times.push(ms - shown); shown = ms; const sum = times.reduce((a, b) => a + b, 0); if (times.length < 80 && sum < 2400) return;
@@ -175,7 +181,7 @@ function listen() {
   for (const b of kinds) { b.onclick = () => visit(b.value, SHOWN[b.value]); b.onpointerenter = () => { new Image().src = photoOf(b.value); }; }
   $('hour').oninput = () => { hourWanted = Number($('hour').value); }; $('hour').onchange = () => { if (hourWanted !== null) { setHour(hourWanted); hourWanted = null; } writeAddress('replaceState'); };
   addEventListener('popstate', () => { const to = address(); hourWanted = null; if (to.hour !== viewer.atmosphere.hour) setHour(to.hour); if (to.recipe !== island.recipe || to.seed !== island.seed || failed) grow(to.recipe, to.seed); });
-  for (const type of ['pointerdown', 'wheel']) viewer.renderer.domElement.addEventListener(type, touched, { passive: true });
+  for (const type of ['pointerdown', 'wheel']) viewer.canvas.addEventListener(type, touched, { passive: true });
 
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('#seed, dialog') || (e.target.id === 'hour' && /^(Arrow|Page|Home|End)/.test(e.code))) return;
@@ -193,7 +199,7 @@ try {
   window.__WORLD__ = viewer; showApi(); onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
   grow(asked.recipe, asked.seed);
 } catch (error) {
-  console.error(error); $('band').inert = true;
+  console.error(error); if (OWN) useEngine('three'); $('band').inert = true;
   const { recipe } = asked; mark(recipe, SHOWN[recipe]); photo.onload = () => photo.classList.add('ready'); photo.src = photoOf(recipe);
   say(`This is a photo of ${named(recipe)} ${SHOWN[recipe]}. ${/graphics card/.test(error) ? 'Your browser cannot draw the living island: it needs WebGL 2, which may be switched off or incomplete.' : 'The living island could not start. Load the page again.'}`);
 }
