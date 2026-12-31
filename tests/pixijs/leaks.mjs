@@ -6,7 +6,9 @@ const api = process.argv[2] ?? 'webgpu', ROUNDS = 10, count = () => {
   if (window.GPUDevice) { const D = GPUDevice.prototype;
     wrap(D, 'createBuffer', function (f, a) { return born('buffers', f.apply(this, a), a[0].size); }); wrap(D, 'createTexture', function (f, a) { const { size: z, format, sampleCount = 1, mipLevelCount = 1 } = a[0], [w, h = 1, l = 1] = Array.isArray(z) ? z : [z.width, z.height, z.depthOrArrayLayers]; return born('textures', f.apply(this, a), Math.round(w * h * l * (PX[format] ?? 4) * sampleCount * (mipLevelCount > 1 ? 1.33 : 1))); });
     for (const P of [GPUBuffer.prototype, GPUTexture.prototype]) wrap(P, 'destroy', function (f, a) { gone(this); return f.apply(this, a); }); }
-  const G = WebGL2RenderingContext.prototype, bound = new Map(); wrap(G, 'createBuffer', function (f, a) { return born('buffers', f.apply(this, a)); }); wrap(G, 'createTexture', function (f, a) { return born('textures', f.apply(this, a)); });
+  // Programs and pipelines: how many were ever made. After two rounds none may be new, as each island was there before.
+  L.programs = 0; if (window.GPUDevice) for (const n of ['createRenderPipeline', 'createRenderPipelineAsync']) wrap(GPUDevice.prototype, n, function (f, a) { L.programs++; return f.apply(this, a); });
+  const G = WebGL2RenderingContext.prototype, bound = new Map(); wrap(G, 'linkProgram', function (f, a) { L.programs++; return f.apply(this, a); }); wrap(G, 'createBuffer', function (f, a) { return born('buffers', f.apply(this, a)); }); wrap(G, 'createTexture', function (f, a) { return born('textures', f.apply(this, a)); });
   wrap(G, 'bindBuffer', function (f, a) { bound.set(a[0], a[1]); return f.apply(this, a); }); wrap(G, 'bufferData', function (f, a) { const o = bound.get(a[0]), s = o && size.get(o); if (s) { const n = typeof a[1] === 'number' ? a[1] : a[1]?.byteLength ?? 0; L.bytes += n - s[1]; s[1] = n; } return f.apply(this, a); });
   for (const n of ['deleteBuffer', 'deleteTexture']) wrap(G, n, function (f, a) { gone(a[0]); return f.apply(this, a); });
 };
@@ -16,5 +18,5 @@ for (let i = 1; i <= ROUNDS; i++) {
   await p.evaluate(async () => { const go = () => { const w = window.__WORLD__; for (let k = 0; k < 4; k++) { w.step(0.05); w.app.render(); } }; for (const r of ['town', 'alpine', 'village']) { await window.__WORLD__.show(r, 7); go(); } });
   await p.waitForTimeout(100); await cdp.send('HeapProfiler.collectGarbage'); const { usedSize } = await cdp.send('Runtime.getHeapUsage'); rows.push({ round: i, heap: Math.round(usedSize / 1e6), ...await p.evaluate(() => ({ ...window.LIVE })) }); console.log(JSON.stringify(rows.at(-1)));
 }
-const a = rows[1], z = rows.at(-1); if (!(z.buffers > 10 && z.textures > 5 && z.bytes > 1e6 && z.made > a.made)) wrong.push('nothing was counted');
-for (const [n, most] of [['buffers', 1], ['textures', 1], ['bytes', 1.01], ['heap', 1.05]]) if (!(z[n] <= a[n] * most)) wrong.push(`${n}: ${a[n]} after two rounds, ${z[n]} after ${ROUNDS}`); for (const w of wrong) console.log('WRONG', w); console.log(api, wrong.length ? 'WRONG' : 'ok'); await b.close(); process.exit(wrong.length ? 1 : 0);
+const a = rows[1], z = rows.at(-1); if (!(z.buffers > 10 && z.programs > 20 && z.textures > 5 && z.bytes > 1e6 && z.made > a.made)) wrong.push('nothing was counted');
+for (const [n, most] of [['buffers', 1], ['textures', 1], ['bytes', 1.01], ['heap', 1.05], ['programs', 1]]) if (!(z[n] <= a[n] * most)) wrong.push(`${n}: ${a[n]} after two rounds, ${z[n]} after ${ROUNDS}`); for (const w of wrong) console.log('WRONG', w); console.log(api, wrong.length ? 'WRONG' : 'ok'); await b.close(); process.exit(wrong.length ? 1 : 0);

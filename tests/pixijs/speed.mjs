@@ -20,21 +20,21 @@ const measure = async (api, at, quality, free) => {
   const b = await open(free ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []), p = await b.newPage(); try {
     await p.goto(`http://localhost:5694/index.html?at=${at}&api=${api}&quality=${quality}&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
     return await p.evaluate(async ({ free, fault }) => {
-      const { island, spot, atmosphere, density, view, camera } = V, frame = await REF(), noon = atmosphere.hour; let clock = 0;
-      // A day of four minutes: 0.1 hours a second.
+      const { island, spot, atmosphere, density, view, camera } = V, frame = await REF(), noon = atmosphere.hour; const clock = { pixi: 0, three: 0 };
+      // Each engine has a clock of its own, so that in every pair of blocks both draw the very same moments and hours. A day of four minutes: 0.1 hours a second.
       const E = { pixi: (i, day) => { if (day) atmosphere.setHour(noon + i / 600); island.update(spot.seconds + i / 60, { ...spot, passed: 1 / 60 }); APP.render(); }, three: (i, day) => frame(spot.seconds + i / 60, day ? noon + i / 600 : undefined, fault ? 1 : density) };
       const canvas = { pixi: APP.canvas, three: document.querySelector('#three') }, sorted = (o) => Object.fromEntries(Object.entries(o).sort());
       const work = (name) => { E[name](0, false); const kinds = {}; view.root.traverseVisible((o) => { if (o.isMesh) kinds[o.name || o.material.name || 'none'] = (kinds[o.name || o.material.name || 'none'] ?? 0) + (o.isInstancedMesh ? o.count : 1); }); const { width, height } = canvas[name]; return { width, height, eye: camera.matrixWorld.elements.map((v) => v.toFixed(3)).join(), numbers: sorted(name === 'pixi' ? island.quality : frame.quality), copies: Object.values(kinds).reduce((a, n) => a + n, 0), kinds: sorted(kinds) }; };
       const [mine, theirs] = [work('pixi'), work('three')], differs = Object.keys(mine).filter((k) => JSON.stringify(mine[k]) !== JSON.stringify(theirs[k])); if (differs.length) return { differs: differs.map((k) => `${k}: ${JSON.stringify(mine[k]).slice(0, 160)} and ${JSON.stringify(theirs[k]).slice(0, 160)}`) };
       const one = (c) => { const g = document.createElement('canvas'); g.width = g.height = 1; const x = g.getContext('2d', { willReadFrequently: true }); return () => { x.drawImage(c, 0, 0, 1, 1); x.getImageData(0, 0, 1, 1); }; }, empty = { pixi: one(canvas.pixi), three: one(canvas.three) };
-      const block = async (name, n, day) => { const all = []; let last = 0, from = 0; for (let i = 0; i < n + 8; i++) { await new Promise(requestAnimationFrame); if (i === 8) { empty[name](); from = performance.now(); } const now = performance.now(); if (i > 8) all.push(now - last); last = now; E[name](clock++, day); } empty[name](); all.each = (performance.now() - from) / n; return all; };
+      const block = async (name, n, day) => { const all = []; let last = 0, from = 0; for (let i = 0; i < n + 8; i++) { await new Promise(requestAnimationFrame); if (i === 8) { empty[name](); from = performance.now(); } const now = performance.now(); if (i > 8) all.push(now - last); last = now; E[name](clock[name]++, day); } empty[name](); all.each = (performance.now() - from) / n; return all; };
       const part = (a, k) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * k))], out = { copies: mine.copies }; for (const n of ['pixi', 'three']) await block(n, 60, false);
       for (const day of [false, true]) {
         const got = { pixi: [], three: [] }; for (let k = 0; k < (free ? 12 : 3); k++) for (const n of k % 2 ? ['three', 'pixi'] : ['pixi', 'three']) { const all = await block(n, free ? 40 : 200, day); got[n].push(free ? all.each : { median: part(all, 0.5), most: part(all, 0.95), worst: Math.max(...all), late: (all.filter((v) => v > 20).length / all.length) * 100 }); }
         const worst = (a) => Object.fromEntries(['median', 'most', 'worst', 'late'].map((k) => [k, Math.max(...a.map((r) => r[k]))]));
         out[day ? 'day' : 'still'] = free ? { pixi: part(got.pixi, 0.5), three: part(got.three, 0.5), times: part(got.pixi.map((v, i) => v / got.three[i]), 0.5) } : { pixi: worst(got.pixi), three: worst(got.three) };
       }
-      return out;
+      if (clock.pixi !== clock.three) return { differs: [`moments: ${clock.pixi} and ${clock.three}`] }; return out;
     }, { free, fault });
   } finally { await b.close(); }
 };

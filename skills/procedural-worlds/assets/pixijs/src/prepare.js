@@ -18,9 +18,11 @@ async function link(renderer, draw) {
   shader._getProgramData = (p) => (pending(p) ? { uniformData: {} } : data.call(shader, p));
   geometry.bind = (g, p) => { if (!pending(p)) place.call(geometry, g, p); }; geometry.draw = (...a) => (pending(shader._activeProgram) ? geometry : paint.apply(geometry, a));
   const restore = () => { stop(); for (const k of ['bind', '_getProgramData']) delete shader[k]; for (const k of ['bind', 'draw']) delete geometry[k]; shader.resetState(); };
+  // The driver may never be done. A slow phone takes half a minute.
+  let late = false; const limit = setTimeout(() => { late = true; }, 120000);
   try {
     draw(); asking = false; const n = waiting.size;
-    while (done && [...waiting.values()].some(({ made }) => !gl.getProgramParameter(made, done.COMPLETION_STATUS_KHR))) await new Promise((r) => setTimeout(r, 16));
+    while (done && [...waiting.values()].some(({ made }) => !gl.getProgramParameter(made, done.COMPLETION_STATUS_KHR))) { if (late) throw new Error('The shaders were not ready within two minutes.'); await new Promise((r) => setTimeout(r, 16)); }
     if (gl.isContextLost()) throw new Error('The graphics card was lost while shaders were made.');
     for (const [key, { program, made, shaders }] of [...waiting]) {
       // What PixiJS would do to make it is done already. It may link once more, if it wants the attributes in another order.
@@ -28,7 +30,7 @@ async function link(renderer, draw) {
       waiting.delete(key); Object.assign(gl, own); try { data.call(shader, program); } finally { for (const k of Object.keys(own)) delete gl[k]; }
     }
     return n;
-  } finally { restore(); for (const { made, shaders } of waiting.values()) { gl.deleteProgram(made); for (const s of shaders) gl.deleteShader(s); } }
+  } finally { clearTimeout(limit); restore(); for (const { made, shaders } of waiting.values()) { gl.deleteProgram(made); for (const s of shaders) gl.deleteShader(s); } }
 }
 
 /** Has whatever `draw` needs made before it is needed. Nothing of that picture is drawn, so take it again afterwards, with all that is only drawn now and then. */
