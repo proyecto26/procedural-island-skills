@@ -31,6 +31,11 @@ if (process.argv[2] === 'package') {
   await writeFile(`${to}/package.json`, `${JSON.stringify({ name: 'procedural-islands-pixi', version: '0.0.0', private: true, license: 'MIT', type: 'module', exports: { '.': './pixi.js', './code-webgpu.json': './code-webgpu.json', './code-webgl.json': './code-webgl.json' }, files: ['pixi.js', 'code-webgpu.json', 'code-webgl.json'], peerDependencies: { '@pixi/3d': d['@pixi/3d'], 'pixi.js': d['pixi.js'] } }, null, 2)}\n`);
   console.log('package', Object.values(metafile.outputs)[0].bytes, 'bytes from', files.length, 'files'); process.exit(0);
 }
+// The lab: the same app with switches in its address, to find which part a browser cannot stand. See repro/lab.mjs.
+if (process.argv[2] === 'lab') {
+  const { switches } = await import('./repro/lab.mjs'); await build({ ...both, entryPoints: [`${here}/src/app.js`], outfile: `${here}/out/lab.js`, plugins: [switches, sole], minify: true });
+  await writeFile(`${here}/out/lab.html`, (await readFile(`${here}/src/app.html`, 'utf8')).replace('app.js', 'lab.js')); console.log('lab ok'); process.exit(0);
+}
 const [{ metafile }] = await Promise.all([alone('app', 'app'), alone('page', 'pixi'), ...pages]);
 for (const [from, to] of [['watch', 'pixi'], ['index', 'index'], ['app', 'app']]) await copyFile(`${here}/src/${from}.html`, `${here}/out/${to}.html`);
 const by = {}; for (const [path, { bytesInOutput: n }] of Object.entries(Object.values(metafile.outputs)[0].inputs)) { const k = path.match(/node_modules\/((?:@\w+\/)?[\w.]+)/)?.[1] ?? 'ours'; by[k] = (by[k] ?? 0) + n; } console.log('app.js', JSON.stringify(by));

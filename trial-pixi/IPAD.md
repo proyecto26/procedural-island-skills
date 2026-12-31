@@ -23,6 +23,17 @@ Device: iPad Pro 12.9 (6th generation, M2), iPadOS 27.2.1, Safari 27.2, driven b
 The app starts with WebGL 2 in Safari 27, and `?api=webgpu` still asks for WebGPU. It is a precaution, not a cure: WebGL 2 draws 16 to 24 frames a second there, below the 60 that PLAN.md asks for. The package takes the renderer that the game made, so there the game chooses.
 Codex (request_major_revision, 0.97) asks for: a set number of openings and a loss rate that is good enough, frames counted from real pictures with the API checked, and the look compared for each choice. None of this is done yet, so PixiJS stays out of `main` and of the selector.
 
+## A small scene without the island (2026-12-31, `repro/`)
+All on the same iPad, Safari 27.2. Every opening is in `out/repro-ipad.jsonl`.
+1. `cull: 'gpu'` submits once in every picture while a pass is open (195 of 195 in Chrome), yet boxes stayed in every opening: 400 to 100 000 copies, up to 640 shapes, shadows, bloom, MSAA. So those submits alone do not lose the card, and there is nothing to report to PixiJS 3D about them.
+2. Safari needs about 0.85 s for every new program of PixiJS 3D: 5 materials 4.2 s, 10 materials 8.4 to 9.0 s, 30 materials 16 s and more, with the page frozen all that time. The same 10 again: 53 ms. With WebGL: 2.8 s. Chrome on the Mac: 1.5 s.
+3. Without any library (`tiny.mjs`): a pipeline takes 5 ms, and 310 ms as soon as its shader reads a texture (`textureSample`, `textureSampleLevel`, `textureSampleGrad`, `textureLoad`). Eight textures 351 ms, so it is a price for each pipeline. Eight pipelines at once take as long as one after the other. The same shader again: 1 ms. So this is Safari, not PixiJS.
+4. The whole island with programs that no cache had: 85 pipelines asked for, none ready after 31 s, page frozen for 47 s, and then the card was lost.
+
+So there are two failures. A: making many new shaders freezes Safari until the page or the card goes. B: with all shaders in the cache the card was still lost, after 3 pictures (00:29, error 9). The cause of B is not known.
+**Correction:** the screening of the island by parts (batches, then what is indoors) told little about B: every part left out changed the shaders, so most openings met A. Do not use it to blame a material.
+Open: `prepare` breaks when a plain material without bits of ours is in a batch (`setPipeline ... not of type GPURenderPipeline`).
+
 ## Doubts
 A. What makes the graphics process end now? Which experiment, in few openings, tells best between: an invalid or freed resource (textures or buffers that are destroyed while a submitted command buffer uses them: `createCube` destroys its target, `TexturePool`, resizing, `refresh()` making the cube twice), depth-stencil MSAA (`depth24plus-stencil8` x4 with usage 20, sampled or copied), the 3 s watchdog, and memory?
 B. Why is PixiJS 5 times slower than three.js with WebGPU in Safari, but only 1.2 to 1.5 times on the Mac in Chrome? The passes and sizes are the same by design.
