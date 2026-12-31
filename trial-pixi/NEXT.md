@@ -72,3 +72,7 @@ Found on the same iPhone: following the whale showed its spray but not the whale
 Found on the Mac, on foot, looking up: black parts of the sky for a picture or two, in other places each time. Only with WebGPU. The sky was put 1e-7 from the far limit of the depth buffer. Rounding on the graphics card took some of its triangles beyond that, and they were not drawn. It is now 7e-7 from it, and `seeDepth` takes what is within 1.5e-6 for sky, as with WebGL.
 
 `look-up.mjs` compares 1500 looks at the sky with three.js: 23 with a hole before, none now, with both APIs and also with two pixels for one (WebGPU). Still pictures did not show this, so run it after any change of depth or sky.
+
+## Before `main` (2026-12-31)
+
+The owner wants all of this in `main` once it is ready. At `9c3030e` the whole unit suite passes, 429 of 429 in three parts, and `main` can be moved forward without a merge commit. Not ready yet: the seven speed cases over the limit, the documentation of the skill (README, SKILL.md and CHANGELOG.md do not mention PixiJS), a place for the code that is not a trial folder, and the last review.
