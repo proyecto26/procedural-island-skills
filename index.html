@@ -21,73 +21,82 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <script type="importmap">{ "imports": { "three": "./v8/three/three.webgpu.js", "three/webgpu": "./v8/three/three.webgpu.js", "three/tsl": "./v8/three/three.tsl.js", "three/addons/": "./v8/three/addons/" } }</script>
+  <script type="importmap">{ "imports": { "three": "./v9/three/three.webgpu.js", "three/webgpu": "./v9/three/three.webgpu.js", "three/tsl": "./v9/three/three.tsl.js", "three/addons/": "./v9/three/addons/" } }</script>
   <script>
-    // Which engine draws: three.js, or PixiJS with ?pixi where page.js offers that, on computers in Chrome and those built like it. A link from there opens with three.js elsewhere. ?pixi=try has it drawn by PixiJS anywhere, to test a device. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
-    const PIXI = ((q) => q.get('pixi') === 'try' || (q.has('pixi') && navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent)))(new URLSearchParams(location.search));
-    for (const file of PIXI ? ['v8/islands.js', 'v8/pixi.js'] : [
+    // Which engine draws: three.js, or PixiJS with ?engine=pixi where page.js offers that, on computers in Chrome and those built like it. A link from there opens with three.js elsewhere. `try` has PixiJS offered anywhere, to test a device. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
+    const written = (q) => location.pathname + `?${q}`.replace(/=(?=&|$)/g, '').replace(/^\?$/, '') + location.hash, PIXI = ((q) => {
+      // Links from before: ?pixi, ?pixi=try, ?webgpu and ?webgl.
+      const old = ['pixi', 'webgl', 'webgpu'].filter((name) => q.has(name));
+      if (old.length) {
+        if (q.get('pixi') === 'try') q.set('try', ''); if (q.has('pixi') && !q.has('engine')) q.set('engine', 'pixi');
+        const renderer = old.find((name) => name !== 'pixi'); if (renderer && !q.has('renderer')) q.set('renderer', renderer);
+        for (const name of old) q.delete(name); history.replaceState(history.state, '', written(q));
+      }
+      return q.get('engine') === 'pixi' && (q.has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent)));
+    })(new URLSearchParams(location.search));
+    for (const file of PIXI ? ['v9/islands.js', 'v9/pixi.js'] : [
       // files: tools/update.mjs writes this list
-      'v8/page.js',
-      'v8/three/three.webgpu.js',
-      'v8/three/three.core.js',
-      'v8/three/three.nodes.js',
-      'v8/cover.js',
-      'v8/letters.js',
-      'v8/three/three.tsl.js',
-      'v8/engine/core/random.js',
-      'v8/engine/core/math.js',
-      'v8/islands.js',
-      'v8/engine/world/generate.js',
-      'v8/engine/core/route.js',
-      'v8/engine/build/plans.js',
-      'v8/engine/build/styles.js',
-      'v8/engine/world/terrain.js',
-      'v8/engine/world/bridges.js',
-      'v8/engine/world/river.js',
-      'v8/engine/world/recipes.js',
-      'v8/engine/world/props.js',
-      'v8/engine/world/validate.js',
-      'v8/engine/world/walk.js',
-      'v8/engine/build/rooms.js',
-      'v8/engine/world/whale.js',
-      'v8/stage.js',
-      'v8/engine/render/pipeline.js',
-      'v8/three/addons/tsl/display/BloomNode.js',
-      'v8/engine/render/detail.js',
-      'v8/engine/render/noise.js',
-      'v8/engine/render/renderer.js',
-      'v8/engine/render/sky.js',
-      'v8/engine/render/water.js',
-      'v8/engine/render/simple.js',
-      'v8/stick.js',
-      'v8/viewer.js',
-      'v8/three/addons/controls/OrbitControls.js',
-      'v8/engine/walk.js',
-      'v8/engine/world/build.js',
-      'v8/engine/build/kit.js',
-      'v8/engine/render/surfaces.js',
-      'v8/engine/render/material.js',
-      'v8/engine/build/bridges.js',
-      'v8/engine/build/buildings.js',
-      'v8/engine/build/parts.js',
-      'v8/engine/build/interior.js',
-      'v8/engine/render/smoke.js',
-      'v8/engine/build/furniture.js',
-      'v8/engine/build/props.js',
-      'v8/engine/build/stairs.js',
-      'v8/engine/render/ground.js',
-      'v8/engine/render/horizon.js',
-      'v8/engine/render/paving.js',
-      'v8/engine/render/leaves.js',
-      'v8/engine/render/plants.js',
-      'v8/engine/render/trees.js',
-      'v8/engine/render/whale.js',
-      'v8/engine/render/skin.js',
-      'v8/engine/render/spray.js',
+      'v9/page.js',
+      'v9/three/three.webgpu.js',
+      'v9/three/three.core.js',
+      'v9/three/three.nodes.js',
+      'v9/cover.js',
+      'v9/letters.js',
+      'v9/three/three.tsl.js',
+      'v9/engine/core/random.js',
+      'v9/engine/core/math.js',
+      'v9/islands.js',
+      'v9/engine/world/generate.js',
+      'v9/engine/core/route.js',
+      'v9/engine/build/plans.js',
+      'v9/engine/build/styles.js',
+      'v9/engine/world/terrain.js',
+      'v9/engine/world/bridges.js',
+      'v9/engine/world/river.js',
+      'v9/engine/world/recipes.js',
+      'v9/engine/world/props.js',
+      'v9/engine/world/validate.js',
+      'v9/engine/world/walk.js',
+      'v9/engine/build/rooms.js',
+      'v9/engine/world/whale.js',
+      'v9/stage.js',
+      'v9/engine/render/pipeline.js',
+      'v9/three/addons/tsl/display/BloomNode.js',
+      'v9/engine/render/detail.js',
+      'v9/engine/render/noise.js',
+      'v9/engine/render/renderer.js',
+      'v9/engine/render/sky.js',
+      'v9/engine/render/water.js',
+      'v9/engine/render/simple.js',
+      'v9/stick.js',
+      'v9/viewer.js',
+      'v9/three/addons/controls/OrbitControls.js',
+      'v9/engine/walk.js',
+      'v9/engine/world/build.js',
+      'v9/engine/build/kit.js',
+      'v9/engine/render/surfaces.js',
+      'v9/engine/render/material.js',
+      'v9/engine/build/bridges.js',
+      'v9/engine/build/buildings.js',
+      'v9/engine/build/parts.js',
+      'v9/engine/build/interior.js',
+      'v9/engine/render/smoke.js',
+      'v9/engine/build/furniture.js',
+      'v9/engine/build/props.js',
+      'v9/engine/build/stairs.js',
+      'v9/engine/render/ground.js',
+      'v9/engine/render/horizon.js',
+      'v9/engine/render/paving.js',
+      'v9/engine/render/leaves.js',
+      'v9/engine/render/plants.js',
+      'v9/engine/render/trees.js',
+      'v9/engine/render/whale.js',
+      'v9/engine/render/skin.js',
+      'v9/engine/render/spray.js',
       // /files
     ]) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: file }));
   </script>
-  <link rel="stylesheet" href="v8/style.css" onerror="window.bare = true; window.renew?.()">
+  <link rel="stylesheet" href="v9/style.css" onerror="window.bare = true; window.renew?.()">
 </head>
 <body class="growing" data-mode="air">
   <main id="stage" tabindex="0" aria-label="The island. Arrow keys turn it and bring it closer.">
@@ -152,8 +161,8 @@
     <p>It is free under the MIT license. <a href="https://github.com/proyecto26/procedural-island-skills">Read the guide and the code on GitHub</a>.</p>
     <form method="dialog"><button>Back to the island</button></form>
   </dialog>
-  <script src="v8/skill.js" defer></script>
-  <script type="module" src="v8/islands.js"></script>
-  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: PIXI ? 'v8/pixi.js' : 'v8/page.js' }));</script>
+  <script src="v9/skill.js" defer></script>
+  <script type="module" src="v9/islands.js"></script>
+  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: PIXI ? 'v9/pixi.js' : 'v9/page.js' }));</script>
 </body>
 </html>

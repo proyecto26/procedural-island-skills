@@ -6,7 +6,7 @@ There is no build step. GitHub Pages serves the files as they are here:
 
 | Files | What they do |
 |---|---|
-| `index.html` | The page. It loads `page.js`, or `pixi.js` if the address has `pixi` |
+| `index.html` | The page. It loads `page.js`, or `pixi.js` if the address has `engine=pixi` |
 | `v` and a number, such as `v2/` | Its code. Every version has a folder of its own, and the one before stays: see [Change it](#change-it) |
 | `pictures/` | Photos to look at while an island grows, and the card for shared links |
 | `fonts/` | The typeface [Grenze](https://github.com/Omnibus-Type/Grenze) |
@@ -40,9 +40,11 @@ Then open http://localhost:8000. From another device, over plain http, the page 
 
 `?world=alpine&seed=17&hour=21.5` opens that island at that hour. `world` is `village`, `town`, `alpine` or `volcanic`, and `seed` a whole number up to 4294967295. Add `quality=high`, `medium` or `low` to choose it yourself. Without it, the page starts with what suits the device and draws plainer pictures if they come too slowly.
 
-The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `webgpu` or `webgl` to choose. If WebGPU fails on the way, the page starts again with `webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
+The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `renderer=webgpu` or `renderer=webgl` to choose. If WebGPU fails on the way, the page starts again with `renderer=webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
 
-Three.js draws the page. Add `pixi` to have it drawn by PixiJS, a preview of an engine that is not in the skill yet. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with `pixi`: on phones, on iPads and in Safari PixiJS is still slower or less steady, and Firefox was not tried. To test such a device all the same, open the page with `pixi=try`. If PixiJS fails, the page starts again on the same island, first with `webgl` and then with three.js.
+Three.js draws the page. Add `engine=pixi` to have it drawn by PixiJS, a preview of an engine that is not in the skill yet. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with `engine=pixi`: on phones, on iPads and in Safari PixiJS is still slower or less steady, and Firefox was not tried. To test such a device all the same, add `try` as well: `?engine=pixi&try`. If PixiJS fails, the page starts again on the same island, first with `renderer=webgl` and then with three.js.
+
+The address only holds what somebody chose. Links from before, with `pixi`, `webgpu` or `webgl` alone, still work, and are written the new way when the page opens.
 
 ## Change it
 
