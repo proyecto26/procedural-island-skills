@@ -23,8 +23,8 @@
   <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <script type="importmap">{ "imports": { "three": "./v5/three/three.webgpu.js", "three/webgpu": "./v5/three/three.webgpu.js", "three/tsl": "./v5/three/three.tsl.js", "three/addons/": "./v5/three/addons/" } }</script>
   <script>
-    // Which engine draws: three.js, or PixiJS with ?pixi. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
-    const PIXI = new URLSearchParams(location.search).has('pixi');
+    // Which engine draws: three.js, or PixiJS with ?pixi where page.js offers that, on computers in Chrome and those built like it. A link from there opens with three.js elsewhere. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
+    const PIXI = new URLSearchParams(location.search).has('pixi') && navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent);
     for (const file of PIXI ? ['v5/islands.js', 'v5/pixi.js'] : [
       // files: tools/update.mjs writes this list
       'v5/page.js',

@@ -12,7 +12,7 @@ import { createViewer } from './viewer.js';
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
 /** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. There PixiJS often loses the graphics card with WebGPU. */
 const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine === 'pixi', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined;
-/** PixiJS is offered where it was found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere `?pixi` still asks for it. */
+/** PixiJS is offered where it was found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?pixi`. */
 const PIXI_TOO = OWN || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
