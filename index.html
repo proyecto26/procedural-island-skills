@@ -21,73 +21,73 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <script type="importmap">{ "imports": { "three": "./v6/three/three.webgpu.js", "three/webgpu": "./v6/three/three.webgpu.js", "three/tsl": "./v6/three/three.tsl.js", "three/addons/": "./v6/three/addons/" } }</script>
+  <script type="importmap">{ "imports": { "three": "./v7/three/three.webgpu.js", "three/webgpu": "./v7/three/three.webgpu.js", "three/tsl": "./v7/three/three.tsl.js", "three/addons/": "./v7/three/addons/" } }</script>
   <script>
     // Which engine draws: three.js, or PixiJS with ?pixi where page.js offers that, on computers in Chrome and those built like it. A link from there opens with three.js elsewhere. ?pixi=try has it drawn by PixiJS anywhere, to test a device. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
     const PIXI = ((q) => q.get('pixi') === 'try' || (q.has('pixi') && navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent)))(new URLSearchParams(location.search));
-    for (const file of PIXI ? ['v6/islands.js', 'v6/pixi.js'] : [
+    for (const file of PIXI ? ['v7/islands.js', 'v7/pixi.js'] : [
       // files: tools/update.mjs writes this list
-      'v6/page.js',
-      'v6/three/three.webgpu.js',
-      'v6/three/three.core.js',
-      'v6/three/three.nodes.js',
-      'v6/cover.js',
-      'v6/letters.js',
-      'v6/three/three.tsl.js',
-      'v6/engine/core/random.js',
-      'v6/engine/core/math.js',
-      'v6/islands.js',
-      'v6/engine/world/generate.js',
-      'v6/engine/core/route.js',
-      'v6/engine/build/plans.js',
-      'v6/engine/build/styles.js',
-      'v6/engine/world/terrain.js',
-      'v6/engine/world/bridges.js',
-      'v6/engine/world/river.js',
-      'v6/engine/world/recipes.js',
-      'v6/engine/world/props.js',
-      'v6/engine/world/validate.js',
-      'v6/engine/world/walk.js',
-      'v6/engine/build/rooms.js',
-      'v6/engine/world/whale.js',
-      'v6/stage.js',
-      'v6/engine/render/pipeline.js',
-      'v6/three/addons/tsl/display/BloomNode.js',
-      'v6/engine/render/detail.js',
-      'v6/engine/render/noise.js',
-      'v6/engine/render/renderer.js',
-      'v6/engine/render/sky.js',
-      'v6/engine/render/water.js',
-      'v6/engine/render/simple.js',
-      'v6/stick.js',
-      'v6/viewer.js',
-      'v6/three/addons/controls/OrbitControls.js',
-      'v6/engine/walk.js',
-      'v6/engine/world/build.js',
-      'v6/engine/build/kit.js',
-      'v6/engine/render/surfaces.js',
-      'v6/engine/render/material.js',
-      'v6/engine/build/bridges.js',
-      'v6/engine/build/buildings.js',
-      'v6/engine/build/parts.js',
-      'v6/engine/build/interior.js',
-      'v6/engine/render/smoke.js',
-      'v6/engine/build/furniture.js',
-      'v6/engine/build/props.js',
-      'v6/engine/build/stairs.js',
-      'v6/engine/render/ground.js',
-      'v6/engine/render/horizon.js',
-      'v6/engine/render/paving.js',
-      'v6/engine/render/leaves.js',
-      'v6/engine/render/plants.js',
-      'v6/engine/render/trees.js',
-      'v6/engine/render/whale.js',
-      'v6/engine/render/skin.js',
-      'v6/engine/render/spray.js',
+      'v7/page.js',
+      'v7/three/three.webgpu.js',
+      'v7/three/three.core.js',
+      'v7/three/three.nodes.js',
+      'v7/cover.js',
+      'v7/letters.js',
+      'v7/three/three.tsl.js',
+      'v7/engine/core/random.js',
+      'v7/engine/core/math.js',
+      'v7/islands.js',
+      'v7/engine/world/generate.js',
+      'v7/engine/core/route.js',
+      'v7/engine/build/plans.js',
+      'v7/engine/build/styles.js',
+      'v7/engine/world/terrain.js',
+      'v7/engine/world/bridges.js',
+      'v7/engine/world/river.js',
+      'v7/engine/world/recipes.js',
+      'v7/engine/world/props.js',
+      'v7/engine/world/validate.js',
+      'v7/engine/world/walk.js',
+      'v7/engine/build/rooms.js',
+      'v7/engine/world/whale.js',
+      'v7/stage.js',
+      'v7/engine/render/pipeline.js',
+      'v7/three/addons/tsl/display/BloomNode.js',
+      'v7/engine/render/detail.js',
+      'v7/engine/render/noise.js',
+      'v7/engine/render/renderer.js',
+      'v7/engine/render/sky.js',
+      'v7/engine/render/water.js',
+      'v7/engine/render/simple.js',
+      'v7/stick.js',
+      'v7/viewer.js',
+      'v7/three/addons/controls/OrbitControls.js',
+      'v7/engine/walk.js',
+      'v7/engine/world/build.js',
+      'v7/engine/build/kit.js',
+      'v7/engine/render/surfaces.js',
+      'v7/engine/render/material.js',
+      'v7/engine/build/bridges.js',
+      'v7/engine/build/buildings.js',
+      'v7/engine/build/parts.js',
+      'v7/engine/build/interior.js',
+      'v7/engine/render/smoke.js',
+      'v7/engine/build/furniture.js',
+      'v7/engine/build/props.js',
+      'v7/engine/build/stairs.js',
+      'v7/engine/render/ground.js',
+      'v7/engine/render/horizon.js',
+      'v7/engine/render/paving.js',
+      'v7/engine/render/leaves.js',
+      'v7/engine/render/plants.js',
+      'v7/engine/render/trees.js',
+      'v7/engine/render/whale.js',
+      'v7/engine/render/skin.js',
+      'v7/engine/render/spray.js',
       // /files
     ]) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: file }));
   </script>
-  <link rel="stylesheet" href="v6/style.css" onerror="window.bare = true; window.renew?.()">
+  <link rel="stylesheet" href="v7/style.css" onerror="window.bare = true; window.renew?.()">
 </head>
 <body class="growing" data-mode="air">
   <main id="stage" tabindex="0" aria-label="The island. Arrow keys turn it and bring it closer.">
@@ -152,8 +152,8 @@
     <p>It is free under the MIT license. <a href="https://github.com/proyecto26/procedural-island-skills">Read the guide and the code on GitHub</a>.</p>
     <form method="dialog"><button>Back to the island</button></form>
   </dialog>
-  <script src="v6/skill.js" defer></script>
-  <script type="module" src="v6/islands.js"></script>
-  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: PIXI ? 'v6/pixi.js' : 'v6/page.js' }));</script>
+  <script src="v7/skill.js" defer></script>
+  <script type="module" src="v7/islands.js"></script>
+  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: PIXI ? 'v7/pixi.js' : 'v7/page.js' }));</script>
 </body>
 </html>
