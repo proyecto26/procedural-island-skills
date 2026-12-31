@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="robots" content="noindex" />
+    <title>Procedural islands with PixiJS 3D</title><link rel="icon" href="data:," />
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#bcd9e6;font:14px system-ui;color:#17323d}canvas{display:block;touch-action:none}#ui{position:fixed;left:16px;right:16px;bottom:16px;width:fit-content;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border-radius:10px;background:#ffffffd9}#ui>*{font:inherit}#ui select,#ui #seed,#ui button{padding:7px 10px;border:1px solid #9db3bb;border-radius:7px;background:#fff;color:#17323d}#seed{width:80px}#ui label{display:flex;align-items:center;gap:6px}#ui input[type=range]{width:100px}#ui #next,#ui #walk,#ui #whale{background:#17566b;color:#fff;cursor:pointer}#help{display:none}.walking #help{display:block}.walking .apart{display:none}[hidden]{display:none!important}#lost,#wait{position:fixed;inset:0;margin:auto;width:max-content;height:max-content;padding:14px 18px;border-radius:10px;background:#ffffffd9}#engine{position:fixed;top:16px;left:16px;margin:0;padding:6px 10px;border-radius:7px;background:#ffffffd9}</style>
+  </head>
+  <body>
+    <div id="ui"><select id="recipe" class="apart" aria-label="World type"></select><input id="seed" class="apart" aria-label="Seed" inputmode="numeric" /><button id="next" class="apart">New world</button><button id="walk">Walk</button><button id="whale">Whale</button><label>Hour <input id="hour" type="range" min="0" max="24" step="0.1" /></label><label>Wind <input id="wind" type="range" min="0" max="3" step="0.1" /></label><select id="quality" class="apart" aria-label="Quality"><option value="low">Low quality</option><option value="medium">Medium quality</option><option value="high">High quality</option></select><span id="help">W A S D to walk, shift to run, drag to look around. Doors open as you come near.</span></div>
+    <p id="engine"></p><p id="wait">Growing the island…</p><p id="lost" hidden>The graphics card has stopped. <a href="">Start again</a></p>
+    <script type="module" src="lab.js"></script>
+  </body>
+</html>
