@@ -19,6 +19,6 @@ export async function createThree(api, size) {
     // Once more right before the end: the canvas can only be copied until the browser has shown it.
     pipeline.render(scene, camera, water); scene.remove(view.root);
     // Draws one more frame, for speed.mjs, at another hour if there is one.
-    return (now, hour) => { if (hour !== undefined) { atmosphere.setHour(hour); scene.environment = around.update().texture; scene.environmentIntensity = atmosphere.ambient; sun.color.copy(atmosphere.sunColor); sun.intensity = atmosphere.strength; sun.position.copy(target).addScaledVector(atmosphere.sunDirection, 160); } scene.add(view.root); sky.update(now); water.update(now); view.update(now, camera, 1); pipeline.render(scene, camera, water); scene.remove(view.root); };
+    return Object.assign((now, hour, density = 1) => { if (hour !== undefined) { atmosphere.setHour(hour); scene.environment = around.update().texture; scene.environmentIntensity = atmosphere.ambient; sun.color.copy(atmosphere.sunColor); sun.intensity = atmosphere.strength; sun.position.copy(target).addScaledVector(atmosphere.sunDirection, 160); } scene.add(view.root); sky.update(now); water.update(now); view.update(now, camera, density); pipeline.render(scene, camera, water); scene.remove(view.root); }, { quality: pipeline.quality });
   } };
 }

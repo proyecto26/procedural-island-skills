@@ -27,7 +27,7 @@ if (params.has('door')) { const { at } = view.rooms[0].door; view.visitors = [ne
 /** The moments up to the one of the picture, a thirtieth of a second apart. Each engine goes through them in a page of its own. */
 function replay(each) { const n = Math.round(lead * 30); for (let i = 0; i < n; i++) each(seconds - (n - i) / 30); }
 if (three || !lead) { replay((s) => view.update(s, camera, GRASS)); for (let i = 0; i < 2; i++) view.update(seconds, camera, GRASS); }
-Object.assign(window, { THREE, P3, APP: app, V: { world, view, camera, atmosphere, island, spot } });
+Object.assign(window, { THREE, P3, APP: app, V: { world, view, camera, atmosphere, island, spot, density: GRASS } });
 
 if (three && !params.has('quick')) await three.reference({ atmosphere, view, world, camera, quality, ...spot });
 if (three && params.get('only') === 'three') { window.DONE = true; throw new Error('three.js only: the end'); }
