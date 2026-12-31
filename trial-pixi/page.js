@@ -45402,6 +45402,7 @@ var init_lib = __esm({
     init_Ticker();
     init_isMobile2();
     init_isSafari();
+    init_isWebKit();
     init_eventemitter3();
     init_GCManagedHash();
     init_uid();
@@ -182619,6 +182620,25 @@ var OpenPass = class extends Pass3D2 {
     graph.addPass(new Open(ctx.renderer, graph));
   }
 };
+var CAREFUL = isWebKit({ from: "27", before: "28" }) || globalThis.CAREFUL === true;
+var CULL = CAREFUL ? "cpu" : "gpu";
+function noEmptySizes({ texture: texture2 }) {
+  const start = texture2.initSource, sizes = texture2.onUpdateMipmaps;
+  let empty = false;
+  if (Object.hasOwn(texture2, "initSource")) return;
+  texture2.initSource = function(source5) {
+    const before = empty;
+    empty = !source5.resource;
+    try {
+      return start.call(this, source5);
+    } finally {
+      empty = before;
+    }
+  };
+  texture2.onUpdateMipmaps = function(...a2) {
+    if (!empty) sizes.apply(this, a2);
+  };
+}
 var busy = /* @__PURE__ */ new WeakSet();
 function createIsland(app2, { coder: coder2, atmosphere: atmosphere2, quality: quality2 = "high", width, height, plain: plain2 = false }) {
   const { renderer } = app2, api2 = renderer.type === RendererType.WEBGPU ? "webgpu" : "webgl", wgsl2 = api2 === "webgpu", Q = QUALITY[quality2], node = (v2) => uniform(v2), stage = (code3) => ({ [wgsl2 ? "gpu" : "gl"]: code3 });
@@ -182643,6 +182663,7 @@ function createIsland(app2, { coder: coder2, atmosphere: atmosphere2, quality: q
     }, levels = map.mipmaps?.length > 1 && map.mipmaps.map((l2) => ready(l2.data));
     const look4 = { width: w4, height: h2, format: half2 ? "rgba16float" : srgb2 ? "rgba8unorm-srgb" : "rgba8unorm", alphaMode: half2 || srgb2 ? "no-premultiply-alpha" : "premultiplied-alpha", scaleMode: "linear", mipmapFilter: "linear", addressMode: map.wrapS === RepeatWrapping ? "repeat" : "clamp-to-edge", maxAnisotropy: levels ? map.anisotropy : 8 };
     const made3 = new Texture2({ source: levels ? new CompressedSource({ ...look4, resource: levels }) : new BufferImageSource({ ...look4, resource: ready(data), autoGenerateMipmaps: true }) });
+    renderer.texture.initSource(made3.source);
     pictures2.set(map, made3);
     return made3;
   }
@@ -182686,6 +182707,7 @@ function createIsland(app2, { coder: coder2, atmosphere: atmosphere2, quality: q
       graph.addPass(new IslandPass(r2, "final", CODE.final, { Color: input, Mist: handles.mist }, output2));
     }
   }
+  if (CAREFUL && wgsl2) noEmptySizes(renderer);
   const view3d = new View3D3({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: "none", passes: [...wgsl2 ? [] : [new OpenPass()], new WaterPass(), ...plain2 ? [] : [new Light3D(), ...Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : [], new Finish()]] });
   app2.stage.addChild(view3d);
   const sun = new DirectionalLight4({ castShadow: true, shadow: { bounds: everywhere(), bias: 1e-4, normalBias: 0.04 } }), wide = Q.mist ? new DirectionalLight4({ color: 0, intensity: 0, castShadow: true, shadow: { bounds: everywhere(), bias: 1e-4, normalBias: 0.04, update: "manual" } }) : null;
@@ -183074,7 +183096,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } } };
     for (const [shadow2, pick2] of [[false, (o2) => !covers(o2)], [false, covers], [true, (o2) => o2.castShadow || o2.name.includes("|")]]) {
       const list = copies2.filter(pick2), size2 = list.reduce((n2, o2) => n2 + o2.instanceMatrix.count, 0);
       if (!size2) continue;
-      const batch2 = new BatchedMesh3D2({ size: size2, cull: "gpu", instanceData: { tint: { value: [1, 1, 1, 0], type: "vec4<f32>" } } });
+      const batch2 = new BatchedMesh3D2({ size: size2, cull: CULL, instanceData: { tint: { value: [1, 1, 1, 0], type: "vec4<f32>" } } });
       batches2.push(batch2);
       let first = 0;
       const from = things.length;
