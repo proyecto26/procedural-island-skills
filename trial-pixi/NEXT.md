@@ -1,6 +1,6 @@
 # What to finish for PixiJS 3D before Babylon.js
 
-Third version, 2026-12-31, after two reviews by Codex (both: major revision, 0.97). The second agreed with leaving Safari 27 out and with step 1 first; what it still missed is written in below and was not judged again. PLAN.md holds the goal and the limits; IPAD.md what was measured on the iPad.
+Fourth version, 2026-12-31, after three reviews by Codex (all: major revision; the third is at the end). The second agreed with leaving Safari 27 out and with step 1 first, and what it missed is written in below. PLAN.md holds the goal and the limits; IPAD.md what was measured on the iPad.
 
 ## Rule for the selector, unchanged
 PixiJS is offered only where it equals three.js. So the public page does not offer it in Safari 27 (iPad, iPhone, Mac), where it is not equal: WebGPU loses the graphics card, and WebGL 2 gives about 21 pictures a second at medium against 60 of three.js with WebGPU. Visitors there keep three.js as today. No lower limit is made for Safari. This takes the iPad out of the way of the release; it comes back when Safari or PixiJS changes, or if step 5 finds the cost. The package still works there with WebGL 2, and its documentation says how fast.
@@ -17,9 +17,9 @@ PixiJS is offered only where it equals three.js. So the public page does not off
    - `prepare` left out the table for reflections, which PixiJS 3D draws once, so everything lit from around was darker for good (109.9 against 114.8 in the test view). The 92 pictures could not see it: their page does not use `prepare`. **So step 7 has to compare pictures of the app and the package too, not only of `index.html`;**
    - after a start at high quality, one at low or medium was black: PixiJS knows a group of uniforms by names and types and not by the length of its lists (`UniformGroup._signature`, 8.24.0). Worked round in `passes.js`; to be reported to pixijs/pixijs if the owner agrees.
 2. **Tools that cannot pass by mistake.** `speed.mjs`: high and medium quality, with the same work for both engines, checked before any time counts: plants (three.js always got all of them in `reference.js`, PixiJS 0.7 at medium; the results so far were at high, where both have all), quality of the passes, size, camera, clock; also a room, three runs of which the worst counts, median 16.7 ms and 95 % under 20 ms, and no frame over 33 ms as the day goes on. `phone-mem.mjs`: a missing sample or a closed browser is a failure; limit 1.2 GB.
-   **Done 2026-12-31.** `speed.mjs` compares the work first and refuses its old mistake (`fault`: 127 983 against 155 859 copies). `phone.mjs` takes the place of `phone-mem.mjs`: both whole apps in turn, with start, air, walk, whale at the same moment, and memory with what the driver holds. `start.mjs`: cold and warm openings.
+   **Reopened 2026-12-31 after the third review, see the end.** `speed.mjs` compares the work first and refuses its old mistake (`fault`: 127 983 against 155 859 copies). `phone.mjs` takes the place of `phone-mem.mjs`: both whole apps in turn, with start, air, walk, whale, and memory with what the driver holds. `start.mjs`: cold and warm openings.
 3. **Measure everything once, before mending.** Mac (quiet) with both APIs, and Note 9 with WebGL at low quality, both engines. Unit tests whole on the quiet Mac. Time to the first usable picture, cold and warm, on what will be offered. Count which programs are really different.
-   **Done 2026-12-31**, results below.
+   **First results 2026-12-31**, below; to be taken again with the mended tools.
 4. **Mend only what 3 shows to be over a limit.** Known candidates: the light of the hour in one frame (22 to 137 ms), late frames with WebGL, the far view. The light may not jump visibly when it is spread over frames. If the Note 9 is over its limits, PixiJS is not offered on phones either, by the same rule.
 5. **Fewer programs** only if the start in 3 is over its limit. Limit: from opening to the first picture that answers to a finger, at most 1.3 times three.js, cold and warm, ten openings each, none failed. Otherwise after Babylon.js, with the iPad's speed and the second loss of the card.
 6. **The public viewer, on a hidden address.** Selector of engine beside that of the API: keeps island, seed, hour and quality; shared links; adaptive quality; loss of the card; where PixiJS is not offered, and links that ask for it there get three.js; switch off by one line, also for saved links. A change of engine that fails (no file, no start, card lost while shaders are made, card lost twice) ends in three.js with the same island, never in a loop. three.js starts as fast as before: nothing of PixiJS is loaded until it is chosen. `play` and `life` run against this page and not only the trial app.
@@ -34,7 +34,19 @@ Where it goes: in WebGL about 1.4 ms of script a frame, `_compact` of PixiJS 3D,
 **Start on the Mac, `start.mjs`, ten cold and ten warm openings each:** WebGPU 1.06 and 1.07 times three.js (2.9 against 2.7 s), WebGL 1.12 and 1.06. None failed. So step 5 is not needed for the release.
 Unit tests 429: 420 passed beside the 92 pictures, 9 ran out of time; the three files alone: 84 of 84. Not yet run whole on the quiet Mac.
 
-**Open question.** Step 2 asks for 60 Hz limits, which all hold; the 1.3 without the limit of the screen is older and only in the tool, and seven still cases are over it. Proposed: keep 1.3 as a warning, and fail when PixiJS alone needs more than 10 ms a frame on this Mac, or misses the limits at 60 Hz. The risk: weaker computers, where the same ratio could mean fewer pictures a second than three.js.
+## Third review by Codex, 2026-12-31: major revision, 0.99
+Checked against the code and the saved numbers. Decided:
+- **The limit of 1.3 stays.** It is in PLAN.md, and it is not moved after seeing the results. So on a computer the far view with WebGPU (1.33 and 1.36) and five still cases with WebGL (1.32 to 1.49) are to be mended, or that API is not offered. WebGPU comes first: it is what Chrome takes by itself.
+- **No PixiJS in the selector on phones.** The Note 9 misses the limits of PLAN.md (median 33 ms, 95 % 45 ms) in every view: 50 to 117 and 117 to 234 ms. three.js misses them there too, so this is about the island on that phone, not about PixiJS. `phone.mjs` only compared the engines; now it holds these limits as well. `speed.mjs` holds the 60 Hz limits at every quality, and the longest frame no longer depends on three.js. The saved 32 cases, judged again: the same seven fail, only by the ratio.
+- **The whale on the phone was not at the same moment.** The app adds up steps of at most 0.1 s, so the clock that `phone.mjs` moves reaches three.js only. Its 1.01 does not count. In `speed.mjs` the blocks of the two engines follow one another on one clock, so with the day going on they see other hours.
+
+Still to do, in this order:
+1. Same clock: both engines replay the same moments, in `speed.mjs` and on the phone, checked during the blocks.
+2. Start: an island must be seen and a press must be answered, and a blank page must fail; the engine is checked, not only the API; every opening is kept.
+3. A failed `show()` on an island that runs, in both APIs, with the batch of the game still there, and a second try.
+4. Pictures of the app and of the package after `prepare`, against three.js, with the thresholds of the 92; missing reflections and a black start must be refused.
+5. The far view with WebGPU, then WebGL.
+6. For step 6: a table of browser, API and quality; Edge is measured on its own or left out. For step 7: one list with every expected case, hash and raw number. `leaks.mjs` counts programs. The light of the hour gets a check for jumps.
 
 ## For the owner, before step 7
 Whether 0.3.0 includes a package on npm (today it is version 0.0.0 and private) or only the code in the repo.

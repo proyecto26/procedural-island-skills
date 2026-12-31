@@ -1,5 +1,5 @@
 // phone.mjs [rounds] [quality] [world]: both apps in Chrome on the Android phone joined by USB, taking turns, one tab at a time: how soon there is a picture that answers, how long the pictures take from the air, on foot and beside the whale, and how much
-// memory the graphics process takes at most, with what the driver holds for it. It fails when a sample is missing, when the tab goes, over MOST of memory, or when PixiJS takes more than LIMIT times as long as three.js. Only its own tab is opened and closed.
+// memory the graphics process takes at most, with what the driver holds for it. It fails when a sample is missing, when the tab goes, over MOST of memory, when a view of PixiJS has a median over 33.4 ms or 95 % over 45 ms (PLAN.md), or when it takes more than LIMIT times as long as three.js. Only its own tab is opened and closed.
 // Before it: adb reverse tcp:5694 tcp:5694; adb forward tcp:9333 localabstract:chrome_devtools_remote
 import { execFile } from 'node:child_process'; import { readFile, writeFile, mkdir } from 'node:fs/promises'; import { promisify } from 'node:util';
 const [rounds = '3', quality = 'low', world = 'village'] = process.argv.slice(2), MOST = 1200, STOP = 2500, LIMIT = 1.3, port = 'http://localhost:9333', site = 'http://localhost:5694', wait = (ms) => new Promise((r) => setTimeout(r, ms)), sh = promisify(execFile);
@@ -25,7 +25,7 @@ async function once(engine) {
   on = false; await Promise.all(watching); out.most = most; ws.close(); await fetch(`${port}/json/close/${tab.id}`).catch(() => {}); await wait(4000); return out;
 }
 await mkdir('out/phone', { recursive: true }); const all = []; let bad = 0;
-for (let k = 0; k < Number(rounds); k++) for (const engine of k % 2 ? ['three', 'pixi'] : ['pixi', 'three']) { const r = await once(engine); all.push(r); const v = (x) => (x ? `${x.mean.toFixed(0)}/${x.most.toFixed(0)}/${x.worst.toFixed(0)}` : '-'); const wrong = [r.wrong, r.missing && `${r.missing} samples missing`, r.most > MOST && 'memory'].filter(Boolean); if (wrong.length) bad++;
+for (let k = 0; k < Number(rounds); k++) for (const engine of k % 2 ? ['three', 'pixi'] : ['pixi', 'three']) { const r = await once(engine); all.push(r); const v = (x) => (x ? `${x.mean.toFixed(0)}/${x.most.toFixed(0)}/${x.worst.toFixed(0)}` : '-'); const wrong = [r.wrong, r.missing && `${r.missing} samples missing`, r.most > MOST && 'memory', ...(engine === 'pixi' ? ['air', 'walk', 'whale'].filter((k) => r[k] && (r[k].median > 33.5 || r[k].most > 45)).map((k) => `${k} too slow`) : [])].filter(Boolean); if (wrong.length) bad++;
   console.log(wrong.length ? 'BAD' : 'ok ', engine.padEnd(5), r.size, `start ${((r.start ?? 0) / 1000).toFixed(1)} s; ms mean/95%/worst air ${v(r.air)}, walk ${v(r.walk)}, whale ${v(r.whale)}; memory ${r.before.toFixed(0)} to ${r.most.toFixed(0)} MB; ${r.heat} C`, wrong.join(', ')); }
 await writeFile(`out/phone/${quality}-${world}.json`, JSON.stringify(all, null, 1));
 const of = (engine, f) => { const a = all.filter((r) => r.engine === engine && !r.wrong).map(f); return a.length ? median(a) : NaN; };

@@ -3,8 +3,8 @@
 // First without the limit of the screen, in twelve pairs of short blocks, the engines taking turns, so that both meet the same clock of the graphics card and the same heat: the time of a whole block counts, from an
 // empty queue to an empty queue, as a graphics card works several frames behind. Then at 60 frames a second, three times, of which the worst counts. It fails when PixiJS
 // - takes more than LIMIT times as long as three.js, or has more than LATE more late frames in a hundred;
-// - at medium has a median over 16.9 ms or 95 % over 20 ms;
-// - has a frame over WORST ms as the day goes on, unless three.js has one at least as long in the same runs.
+// - has a median over 16.9 ms or 95 % over 20 ms;
+// - has a frame over WORST ms as the day goes on, whatever three.js does.
 // Ends with 1 then, and with 2 if the computer was busy at the start or the work differs. One place takes about a minute; never run two at once, they share the graphics card. Results go to out/speed/.
 // Two ways that mislead: reading every picture back, and not only the last one of a block, measures how early an engine hands its work over, not how much it can draw; and more than one picture in a frame of the browser flatters three.js, which makes its shadows once in each.
 import { createHash } from 'node:crypto'; import { mkdir, readFile, writeFile } from 'node:fs/promises'; import { cpus, loadavg } from 'node:os';
@@ -40,7 +40,7 @@ for (const api of pick(APIS)) for (const quality of qualities) for (const at of 
   const free = await measure(api, at, quality, true); if (free.differs) { console.log('NOT THE SAME WORK', api, quality, at, free.differs.join('; ')); process.exit(2); }
   const held = await measure(api, at, quality, false), results = {};
   for (const k of ['still', 'day']) {
-    const f = free[k], { pixi: a, three: b } = held[k], wrong = [f.times > LIMIT && 'times', a.late > b.late + LATE && 'late', quality === 'medium' && a.median > 16.9 && 'median', quality === 'medium' && a.most > 20 && '95 %', k === 'day' && a.worst > WORST && a.worst > b.worst && 'worst'].filter(Boolean); if (wrong.length) bad++; results[k] = { ...f, held: held[k], wrong };
+    const f = free[k], { pixi: a, three: b } = held[k], wrong = [f.times > LIMIT && 'times', a.late > b.late + LATE && 'late', a.median > 16.9 && 'median', a.most > 20 && '95 %', k === 'day' && a.worst > WORST && 'worst'].filter(Boolean); if (wrong.length) bad++; results[k] = { ...f, held: held[k], wrong };
     const line = (r) => `${r.median.toFixed(1)}/${r.most.toFixed(1)}/${r.worst.toFixed(0)} ms, ${r.late.toFixed(1)} % late`; console.log(wrong.length ? 'SLOW' : 'ok  ', api, quality.padEnd(6), at.padEnd(6), k.padEnd(5), `${f.times.toFixed(2)} times (${f.pixi.toFixed(1)} and ${f.three.toFixed(1)} ms); at 60 Hz PixiJS ${line(a)}, three.js ${line(b)}`, wrong.join(', '));
   }
   await writeFile(`out/speed/${api}-${quality}-${at}.json`, JSON.stringify({ page: hash, at: new Date().toISOString(), load: loadavg()[0], copies: free.copies, ...results }, null, 1));
