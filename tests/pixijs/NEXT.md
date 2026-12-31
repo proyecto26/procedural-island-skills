@@ -86,7 +86,7 @@ The owner wants all of this in `main` once it is ready.
 | | street | room | far | whale |
 |---|---|---|---|---|
 | WebGPU, high | 1.04 | 1.24 | 1.28 | 1.04 |
-| WebGPU, medium | 0.94 | 1.10 | 1.28 | 1.00 |
+| WebGPU, medium | 0.94 | 1.07 | 1.28 | 1.00 |
 | WebGL 2, high | **1.40** | 1.28 | **1.41** | 1.13 |
 | WebGL 2, medium | **1.52** | 1.13 | **1.35** | 1.12 |
 
@@ -94,7 +94,7 @@ At 60 Hz none of the sixteen has a late picture while the hour stands still; Pix
 
 **From opening the public page to a picture that answers**, five openings each, cold and warm: WebGPU 1.03 and 1.17 times, WebGL 2 1.02 and 0.95 times; 2.8 to 3.0 s in all.
 
-**The light while the hour goes on.** `day.mjs` found a step of 6 of 255 at dusk every tenth of an hour, as the light from around was only made again then. Now `around` in `island.js`, a colour that each material multiplies that light by, follows the sky in every picture. The filter of PixiJS for that light takes 20 to 36 ms, so it made pictures late too (2 to 3 in a hundred, the worst 42 ms). It now runs only when the sky has changed by 8 % or after half an hour of the day, apart from the other work. No step is left in 28 of 28 cases, late pictures are 0.5 to 1 in a hundred, the worst 29 ms, and the brightness stays within 1.5 of three.js.
+**The light while the hour goes on.** `day.mjs` found a step of 6 of 255 at dusk every tenth of an hour, as the light from around was only made again then. Now `around` in `island.js`, a colour that each material multiplies that light by, follows the sky in every picture. The filter of PixiJS for that light takes 20 to 36 ms, so it made pictures late too (2 to 3 in a hundred, the worst 42 ms). It now runs only when the sky has changed by 8 % or after half an hour of the day, apart from the other work. No step is left in 28 of 28 cases, late pictures are 0.5 to 1 in a hundred, the worst 29 ms (WebGL 2, high, whale and far; the other places are still to be measured again), and the brightness stays within 1.5 of three.js.
 
 **Why WebGL 2 is slower.** With WebGL PixiJS reads the place of each copy from textures, 13 reads for each corner, where three.js has them as attributes. The main pass takes 4.5 ms against 3.6. It does not depend on the number of pixels nor on the script: making `_compact` free gained nothing. It is how the engine is made, and replacing it would mean not using its own copies.
 
