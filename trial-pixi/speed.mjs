@@ -5,14 +5,16 @@
 // - takes more than LIMIT times as long as three.js, or has more than LATE more late frames in a hundred;
 // - has a median over 16.9 ms or 95 % over 20 ms;
 // - has a frame over WORST ms as the day goes on, whatever three.js does.
-// Ends with 1 then, and with 2 if the computer was busy at the start or the work differs. One place takes about a minute; never run two at once, they share the graphics card. Results go to out/speed/.
+// Ends with 1 then, and with 2 if the computer was busy or on battery at the start or the work differs. One place takes about a minute; never run two at once, they share the graphics card. Results go to out/speed/.
 // Two ways that mislead: reading every picture back, and not only the last one of a block, measures how early an engine hands its work over, not how much it can draw; and more than one picture in a frame of the browser flatters three.js, which makes its shadows once in each.
 import { createHash } from 'node:crypto'; import { mkdir, readFile, writeFile } from 'node:fs/promises'; import { cpus, loadavg } from 'node:os';
-import { open } from './browser.mjs';
+import { execFileSync } from 'node:child_process'; import { open } from './browser.mjs';
 const LIMIT = 1.3, LATE = 2, WORST = 33.4, asked = process.argv.slice(2), pick = (all) => { const own = asked.filter((a) => all.includes(a)); return own.length ? own : all; }, PLACES = ['street', 'inside', 'far', 'whale'], APIS = ['webgpu', 'webgl'], QUALITIES = ['high', 'medium', 'low'];
 const unknown = asked.filter((a) => ![...PLACES, ...APIS, ...QUALITIES, 'fault'].includes(a)); if (unknown.length) { console.log('not known:', unknown.join()); process.exit(2); }
 const fault = asked.includes('fault'), qualities = asked.some((a) => QUALITIES.includes(a)) ? pick(QUALITIES) : ['high', 'medium']; let bad = 0;
 if (loadavg()[0] > cpus().length * 0.8) { console.log(`too busy: load ${loadavg()[0].toFixed(0)}`); process.exit(2); }
+// On battery a Mac slows its graphics card, and below 20 % Chrome draws 30 times a second.
+if (process.platform === 'darwin' && /Battery Power/.test(execFileSync('pmset', ['-g', 'batt'], { encoding: 'utf8' }))) { console.log('on battery: plug it in'); process.exit(2); }
 await mkdir('out/speed', { recursive: true }); const hash = createHash('sha256').update(await readFile('out/page.js')).digest('hex').slice(0, 16);
 const measure = async (api, at, quality, free) => {
   const b = await open(free ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []), p = await b.newPage(); try {
