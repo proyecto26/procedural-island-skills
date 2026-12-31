@@ -1,7 +1,7 @@
 {
   "name": "procedural-island-skills",
-  "version": "0.2.0",
-  "description": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+  "version": "0.3.0",
+  "description": "Generate detailed, repeatable 3D worlds and islands in three.js or PixiJS 3D from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
   "author": {
     "name": "Proyecto 26",
     "url": "https://github.com/proyecto26"
@@ -11,6 +11,7 @@
   "license": "MIT",
   "keywords": [
     "threejs",
+    "pixijs",
     "procedural-generation",
     "terrain",
     "island",
@@ -23,8 +24,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Procedural Island Skills",
-    "shortDescription": "Detailed three.js worlds from a recipe and a seed",
-    "longDescription": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+    "shortDescription": "Detailed three.js and PixiJS 3D worlds from a recipe and a seed",
+    "longDescription": "Generate detailed, repeatable 3D worlds and islands in three.js or PixiJS 3D from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
     "developerName": "Proyecto 26",
     "category": "Productivity",
     "websiteURL": "https://github.com/proyecto26/procedural-island-skills",

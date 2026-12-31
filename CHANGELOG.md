@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-31
 
+- Islands in **PixiJS 3D** games: `assets/pixijs/dist` is a package with `createIslands(app, { recipe, seed })`. The same worlds with the same detail, made of meshes, materials, lights and shadows of PixiJS 3D, without three.js. Walking, doors, rooms, rivers, the whale, wind and every hour of the day are in it. See [the guide](skills/procedural-worlds/references/pixijs.md), with its limits.
+- After a change to the engine `npm run build` makes the package again, and `npm run bake` writes its shaders again. `shot.mjs` and `compare.mjs` tell whether both renderers still draw the same.
+- Materials of the engine carry names for their values (`userData.values`), so that another renderer can set them. three.js draws as before.
 - `view.wind` sets how hard the wind blows. From 2 on gusts run over the meadows, trees toss, and petals and leaves fly. Without it all looks as before.
 
 ## 0.2.0 - 2026-12-28

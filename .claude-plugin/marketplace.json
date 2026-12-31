@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "procedural-island-skills",
-  "description": "Detailed three.js worlds from a recipe and a seed",
+  "description": "Detailed three.js and PixiJS 3D worlds from a recipe and a seed",
   "owner": {
     "name": "Proyecto 26"
   },
   "plugins": [
     {
       "name": "procedural-island-skills",
-      "description": "Generate detailed, repeatable 3D worlds and islands in three.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
-      "version": "0.2.0",
+      "description": "Generate detailed, repeatable 3D worlds and islands in three.js or PixiJS 3D from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+      "version": "0.3.0",
       "source": "./"
     }
   ]
