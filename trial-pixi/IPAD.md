@@ -32,7 +32,7 @@ All on the same iPad, Safari 27.2. Every opening is in `out/repro-ipad.jsonl`.
 
 So there are two failures. A: making many new shaders freezes Safari until the page or the card goes. B: with all shaders in the cache the card was still lost, after 3 pictures (00:29, error 9). The cause of B is not known.
 **Correction:** the screening of the island by parts (batches, then what is indoors) told little about B: every part left out changed the shaders, so most openings met A. Do not use it to blame a material.
-Open: `prepare` breaks when a plain material without bits of ours is in a batch (`setPipeline ... not of type GPURenderPipeline`).
+The numbers for WebGPU above, and all openings with it, were taken with a `prepare` that left out two draws that PixiJS makes only once (see NEXT.md, step 1). That does not explain a loss of the card, but WebGPU was not opened on the iPad again since.
 
 ## Doubts
 A. What makes the graphics process end now? Which experiment, in few openings, tells best between: an invalid or freed resource (textures or buffers that are destroyed while a submitted command buffer uses them: `createCube` destroys its target, `TexturePool`, resizing, `refresh()` making the cube twice), depth-stencil MSAA (`depth24plus-stencil8` x4 with usage 20, sampled or copied), the 3 s watchdog, and memory?

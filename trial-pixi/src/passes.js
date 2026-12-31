@@ -66,7 +66,9 @@ gl: { vertex: '#version 300 es\n{{header}}\nvoid main() { gl_Position = vec4(aPo
 
 /** One of our passes. `from` names what it reads: handles of the render graph, or textures of PixiJS that repeat. */
 export class IslandPass extends P3.RenderPass {
-  constructor(renderer, name, it, from, to) {
+  constructor(renderer, name, baked, from, to) {
+    // PixiJS knows a group of uniforms by the names and types in it, not by the length of its lists, and writes a short list as the long one it saw first: a change from high to low quality was black. So the length is in the name.
+    const it = { ...baked, fields: {} }; for (const [n, f] of Object.entries(baked.fields)) { const own = f.size ? `${n}_${f.size}` : n; it.fields[own] = f; if (f.size) for (const k of ['code', 'body']) it[k] = it[k].replaceAll(new RegExp(`\\b${n}\\b`, 'g'), own); }
     super({ renderer, name, bit: P3.RenderPassBit.NONE }); this.it = it; this.from = from; this.to = to; const kind = (n) => (n === 'Depth' ? DEPTH : n === 'Sun' ? SUN(from.Sun) : COLOR(n, from[n].source)), lang = it.wgsl ? 'gpu' : 'gl', header = (it.wgsl ? '' : ROW) + it.pictures.map((n) => kind(n)[lang]).join('\n') + it.code;
     this.scaled = it.pictures.filter((n) => n !== 'Depth' && n !== 'Sun' && !from[n].source);
     const structure = { uTarget: { value: new Float32Array(2), type: 'vec2<f32>' } }; for (const n of this.scaled) structure[`s${n}`] = { value: new Float32Array(2), type: 'vec2<f32>' };

@@ -1,5 +1,5 @@
 // What a game with PixiJS 3D gets: `createIslands`. Nothing of three.js has to be known or installed for it.
-import { RendererType } from 'pixi.js';
+import { isWebKit, RendererType } from 'pixi.js';
 import { parseSeed } from '@engine/core/random.js';
 import { generateWorld } from '@engine/world/generate.js';
 import { RECIPES } from '@engine/world/recipes.js';
@@ -11,6 +11,11 @@ import { codesFrom } from './code-baked.js';
 import { createIsland } from './island.js';
 import { prepare } from './prepare.js';
 
+/** What suits this device: `preference` for `Application.init` and `quality` for `createIslands`. Safari 27 loses the graphics card with an island in WebGPU in many of the openings, so WebGL 2 is first there. Phones get low quality and tablets medium. */
+export function suited() {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  return { preference: isWebKit({ from: '27', before: '28' }) ? 'webgl' : 'webgpu', quality: !touch ? 'high' : Math.min(screen.width, screen.height) < 600 ? 'low' : 'medium' };
+}
 export const recipes = Object.keys(RECIPES);
 const USUAL = { webgpu: () => new URL('./code-webgpu.json', import.meta.url), webgl: () => new URL('./code-webgl.json', import.meta.url) };
 /**
@@ -28,7 +33,7 @@ export async function createIslands(app, { recipe = 'village', seed = 26, qualit
     root: island.view3d.root,
     /** The place and data of the island: `center`, `radius`, `buildings`, `whale` and more. Plain numbers. */
     get world() { return world; }, get seconds() { return seconds; }, get walker() { return walker; }, get hour() { return atmosphere.hour; }, set hour(h) { atmosphere.setHour(h); }, get wind() { return blowing; }, set wind(w) { blowing = w; view.wind = w; },
-    /** Grows another island in the place of this one, and is done when all its shaders are ready. The same recipe and seed always give the same. */
+    /** Grows another island in the place of this one, and is done when all its shaders are ready. If it fails, the old island is gone, the things of the game stay, and it can be called again. The same recipe and seed always give the same. */
     async show(name, number) {
       if (!RECIPES[name]) throw new Error(`No recipe is called ${name}: ${recipes.join(', ')}`); walker?.leave(); const old = view; world = generateWorld(name, parseSeed(number, 26)); view = buildWorld(world, { atmosphere }); view.wind = blowing; island.show(world, view); island.sweep(); old?.dispose();
       const { center: c } = world; islands.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z }); islands.update(0, { everything: true });
@@ -48,7 +53,7 @@ export async function createIslands(app, { recipe = 'village', seed = 26, qualit
       view.visitors = walking ? [walker.position, ...visitors] : visitors; island.update(seconds, { target, reach: walking ? 24 : Math.min(Math.max(camera.position.distanceTo(target) * 0.9, 16), world.radius * 1.25), indoors: walking && walker.indoors, passed, walking, everything });
     },
     resize(w, h) { island.resize(w, h, app.renderer.resolution); },
-    dispose() { walker?.dispose(); island.dispose(); view.dispose(); },
+    dispose() { walker?.dispose(); island.dispose(); view?.dispose(); },
   };
-  await islands.show(recipe, seed); return islands;
+  try { await islands.show(recipe, seed); } catch (error) { islands.dispose(); throw error; } return islands;
 }

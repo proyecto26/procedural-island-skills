@@ -55,12 +55,16 @@ function noEmptySizes({ texture }) {
 }
 /** Renderers that show an island: two at once would share its passes and shadows. */
 const busy = new WeakSet();
-export function createIsland(app, { coder, atmosphere, quality = 'high', width, height, plain = false }) {
+export function createIsland(app, options) {
+  const { renderer } = app, undo = []; if (busy.has(renderer)) throw new Error('This renderer already shows an island: dispose of it first.'); busy.add(renderer);
+  // A start that fails, as for want of a shader, leaves nothing behind, so that a game can try again.
+  try { return open(app, options, undo); } catch (error) { for (const back of undo.reverse()) back(); busy.delete(renderer); throw error; }
+}
+function open(app, { coder, atmosphere, quality = 'high', width, height, plain = false }, undo) {
   const { renderer } = app, api = renderer.type === RendererType.WEBGPU ? 'webgpu' : 'webgl', wgsl = api === 'webgpu', Q = QUALITY[quality], node = (v) => uniform(v), stage = (code) => ({ [wgsl ? 'gpu' : 'gl']: code });
   const camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500); if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
-  if (busy.has(renderer)) throw new Error('This renderer already shows an island: dispose of it first.'); busy.add(renderer);
   const smallBuffers = giveSmallBuffers(renderer), softEdges = softenEdges(renderer);
-  const water = createWater({ atmosphere }), sky = createSky(atmosphere), surroundings = createSurroundings(atmosphere), used = { shapes: new Set(), materials: new Set(), pictures: new Set() };
+  const water = createWater({ atmosphere }), sky = createSky(atmosphere), surroundings = createSurroundings(atmosphere), used = { shapes: new Set(), materials: new Set(), pictures: new Set() }; undo.push(() => { water.dispose(); sky.dispose(); });
 
   // Pictures.
   const pictures = new Map();
@@ -100,7 +104,7 @@ export function createIsland(app, { coder, atmosphere, quality = 'high', width, 
   class Finish extends P3.PostEffect { constructor() { super({ stage: 'beforeToneMapping' }); } build(graph, { renderer: r, input, output }) { graph.addPass(new IslandPass(r, 'final', CODE.final, { Color: input, Mist: handles.mist }, output)); } }
 
   if (CAREFUL && wgsl) noEmptySizes(renderer);
-  const view3d = new View3D({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: 'none', passes: [...(wgsl ? [] : [new OpenPass()]), new WaterPass(), ...(plain ? [] : [new Light3D(), ...(Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : []), new Finish()])] }); app.stage.addChild(view3d);
+  const view3d = new View3D({ width, height, shadowQuality: SHADOW[Q.shadow], toneMapping: 'none', passes: [...(wgsl ? [] : [new OpenPass()]), new WaterPass(), ...(plain ? [] : [new Light3D(), ...(Q.bloom ? [new BloomEffect({ intensity: 0.12, radius: 0.6 })] : []), new Finish()])] }); app.stage.addChild(view3d); undo.push(() => { view3d.environment?.destroy(true); view3d.removeFromParent(); view3d.destroy(); });
   // One shadow map follows what is looked at. The other holds the whole island, for the shafts of light in the haze and for the sea; it gives no light.
   const sun = new DirectionalLight({ castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04 } }), wide = Q.mist ? new DirectionalLight({ color: 0, intensity: 0, castShadow: true, shadow: { bounds: everywhere(), bias: 0.0001, normalBias: 0.04, update: 'manual' } }) : null;
   view3d.root.addChild(sun); if (wide) view3d.root.addChild(wide);
