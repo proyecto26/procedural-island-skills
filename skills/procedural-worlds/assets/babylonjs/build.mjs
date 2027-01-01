@@ -2,8 +2,8 @@
 // node build.mjs pages: makes out/page.js, which draws one moment of an island with three.js and with Babylon.js, and out/game.js, which draws with the package alone.
 import { build } from 'esbuild'; import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'; import { resolve } from 'node:path';
 import { soleOf } from '../sole.mjs';
-const here = import.meta.dirname, pixi = resolve(here, '../pixijs'), to = `${here}/dist`, PLACES = { '@engine': resolve(here, '../engine/src'), '@islands': `${here}/src`, '@pixijs': pixi };
-const find = (b) => b.onResolve({ filter: /^@(engine|islands|pixijs)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) })), both = { bundle: true, format: 'esm', logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] };
+export const here = import.meta.dirname, pixi = resolve(here, '../pixijs'), to = `${here}/dist`, PLACES = { '@engine': resolve(here, '../engine/src'), '@islands': `${here}/src`, '@pixijs': pixi };
+const find = (b) => b.onResolve({ filter: /^@(engine|islands|pixijs)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) })), both = { bundle: true, format: 'esm', logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] }, now = process.argv[1] === import.meta.filename ? process.argv[2] ?? 'all' : null;
 const one = { name: 'one', setup(b) { find(b); b.onResolve({ filter: /^three(\/|$)/ }, ({ path, pluginData }) => (pluginData ? undefined : b.resolve(path, { resolveDir: here, kind: 'import-statement', pluginData: true }))); } };
 const codes = (folder) => ['webgpu', 'webgl'].map((a) => copyFile(`${pixi}/dist/code-${a}.json`, `${folder}/code-${a}.json`));
 /** Babylon.js stays outside of the package, as the game brings it. */
@@ -19,4 +19,6 @@ async function pages() {
   await mkdir(`${here}/out`, { recursive: true });
   await Promise.all([build({ ...both, entryPoints: [`${here}/bake/page.js`], outdir: `${here}/out`, splitting: true, plugins: [one] }), build({ ...both, entryPoints: [`${here}/bake/game.js`], outfile: `${here}/out/game.js`, plugins: [{ name: 'dist', setup(b) { b.onResolve({ filter: /^@dist\// }, () => ({ path: `${to}/babylon.js` })); } }] }), ...['index', 'game'].map((n) => copyFile(`${here}/bake/${n}.html`, `${here}/out/${n}.html`)), ...codes(`${here}/out`)]);
 }
-if (process.argv[2] !== 'pages') await pack(); if (process.argv[2] !== 'package') await pages();
+/** For tests/babylonjs/build.mjs. */
+export { both, build, find, soleOf };
+if (now && now !== 'pages') await pack(); if (now && now !== 'package') await pages();

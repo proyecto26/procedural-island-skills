@@ -1,6 +1,6 @@
-// site.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/.
+// site.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/. ENGINE=babylon takes Babylon.js instead of PixiJS.
 import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/pixijs/compare.mjs'; import { mkdir } from 'node:fs/promises';
-const at = process.env.SITE ?? 'http://localhost:8791/', out = `${process.cwd()}/out/site`; await mkdir(out, { recursive: true });
+const OTHER = process.env.ENGINE ?? 'pixi', at = process.env.SITE ?? 'http://localhost:8791/', out = `${process.cwd()}/out/site`; await mkdir(out, { recursive: true });
 const CASES = {
   village: {}, night: { q: 'hour=22' }, dusk: { q: 'hour=18.6' }, walk: { mode: 'walk' }, house: { mode: 'house' }, 'house-night': { mode: 'house', q: 'hour=22' }, whale: { mode: 'whale' }, fading: { fade: 1, patch: 45 }, // PixiJS mirrors the name in the sea only once it is all there
   low: { q: 'quality=low' },
@@ -15,7 +15,7 @@ const args = process.argv.slice(2), [part, parts] = /^\d+\/\d+$/.test(args[0]) ?
 async function shoot({ api, name, q = '', mode, fade, river, turn, fine = 1, size: [width, height] = [1280, 860] }, engine) {
   const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: fine, reducedMotion: 'reduce' }), wrong = [], path = `${out}/${name}-${engine}.png`; p.on('pageerror', (e) => wrong.push(e.message)); p.on('requestfailed', (r) => wrong.push(`not loaded ${r.url()}`)); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message|favicon|willReadFrequently/.test(m.text())) wrong.push(m.text().slice(0, 300)); });
   try {
-    await p.goto(`${at}?quality=high&${q}&renderer=${api}${engine === 'pixi' ? '&engine=pixi' : ''}`.replace(/quality=high&(?=.*quality=)/, ''), { waitUntil: 'commit' }); await p.waitForFunction(() => window.__READY__, null, { timeout: 80000 });
+    await p.goto(`${at}?quality=high&${q}&renderer=${api}${engine === 'three' ? '' : `&engine=${engine}`}`.replace(/quality=high&(?=.*quality=)/, ''), { waitUntil: 'commit' }); await p.waitForFunction(() => window.__READY__, null, { timeout: 80000 });
     const is = await p.evaluate(async ({ mode, fade, river, turn }) => {
       const v = window.__WORLD__; await v.idle; v.loop(null); let t = 60000; const next = () => new Promise(requestAnimationFrame), go = async (n) => { for (let i = 0; i < n; i++) { await next(); v.frame(t += 33); } }; await go(1); /* a canvas only shows what is drawn in turns of the browser */
       if (mode) v.setMode(mode === 'house' ? 'walk' : mode); if (mode === 'house') { const { at, into } = v.view.rooms[0].door; v.walker.enter(v.world, { x: at.x + into.x * 1.4, y: at.y, z: at.z + into.z * 1.4 }, { x: at.x + into.x * 5, z: at.z + into.z * 5 }); }
@@ -30,5 +30,5 @@ async function shoot({ api, name, q = '', mode, fade, river, turn, fine = 1, siz
   } catch (e) { wrong.push(e.message.slice(0, 300)); }
   await p.close(); if (wrong.length) throw new Error(`${engine}: ${[...new Set(wrong)].slice(0, 4).join(' | ')}`); return path;
 }
-await Promise.all([0, 1].map(async () => { while (jobs.length) { const job = jobs.shift(); let ok = false, said; try { const r = await compare(...await Promise.all([shoot(job, 'three'), shoot(job, 'pixi')])); ok = within({ ...r, patch: r.patch > (job.patch ?? 0) ? r.patch : 0 }); said = tell(r); } catch (e) { said = e.message; } bad += !ok; console.log(ok ? 'same   ' : 'DIFFERS', job.name.padEnd(22), said); } }));
+await Promise.all([0, 1].map(async () => { while (jobs.length) { const job = jobs.shift(); let ok = false, said; try { const r = await compare(...await Promise.all([shoot(job, 'three'), shoot(job, OTHER)])); ok = within({ ...r, patch: r.patch > (job.patch ?? 0) ? r.patch : 0 }); said = tell(r); } catch (e) { said = e.message; } bad += !ok; console.log(ok ? 'same   ' : 'DIFFERS', job.name.padEnd(22), said); } }));
 await b.close(); console.log(bad, 'bad'); process.exit(bad ? 1 : 0);

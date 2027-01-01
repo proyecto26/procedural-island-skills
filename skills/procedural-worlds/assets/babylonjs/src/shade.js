@@ -28,7 +28,7 @@ export function createShade(wgsl, coder) {
     return {
       header: `${word(`${codes.join('\n')}\n${fn('Day', parts.Day)}\n${fn('Glow', parts.Glow)}`)}`.replace(/^/, `${globals.join('\n')}\n${wgsl ? 'var<private> ROOMOUT: f32;' : 'float ROOMOUT;'}\n`), fields: Object.fromEntries(Object.entries(fields).map(([n, { type }]) => [n, type])),
       last: `{ ${fill.join(' ')} ${l4} shade = roomDay(${at}, normalW); ${l3} up = normalize(mix(normalW * 0.35 + ${v3}(0.0, 1.0, 0.0), normalW, shade.w)); finalIrradiance += (${dull('up')} - ${dull('normalW')}) * ${held('aroundNow')} * surfaceAlbedo;
-        finalIrradiance *= shade.xyz; finalRadianceScaled *= shade.xyz; finalEmissive += surfaceAlbedo * roomGlow(${at}, normalW).xyz; ROOMOUT = shade.w; }`,
+        finalIrradiance *= shade.xyz; finalRadianceScaled *= shade.xyz; finalEmissive += islandPaint * roomGlow(${at}, normalW).xyz; ROOMOUT = shade.w; }`,
       of: (lit) => Object.fromEntries(Object.entries(fields).map(([n, { k, i, node }]) => [n, k ? () => four(i === undefined ? lit[k].value : lit[k].value[i]) : () => node.value])),
     };
   })();

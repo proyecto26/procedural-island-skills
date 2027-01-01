@@ -49,7 +49,8 @@ const kindOf = (name) => KINDS[name] ?? `a${name[0].toUpperCase()}${name.slice(1
  * `scene` is a scene of Babylon.js that has nothing in it yet, and `coder` comes from code.js or code-baked.js. `quality` is 'low', 'medium' or 'high'. `camera` belongs to three.js, as
  * the engine reads it, and may come from the caller: move it, call `update`, and that of Babylon.js follows. `plain` leaves out our own light, haze and finish.
  */
-export async function createIsland(scene, { coder, atmosphere, quality = 'high', width, height, plain = false, camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500) }) {
+export async function createIsland(scene, { coder, atmosphere, quality = 'high', width, height, plain = false, camera: given = null }) {
+  const camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   const engine = scene.getEngine(), wgsl = engine.isWebGPU, Q = QUALITY[quality], node = (v) => uniform(v), samples = Q.samples || 1;
   if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
   scene.useRightHandedSystem = true; scene.autoClear = false; scene.skipPointerMovePicking = true;
@@ -174,9 +175,15 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
     if (buffers.uv) buffers.aUv = { ...buffers.uv, shared: true };
     const made = { corners, count: index.length, buffers, index: engine.createIndexBuffer(index, false, 'island'), dispose() { for (const { buffer, shared } of Object.values(buffers)) if (!shared) buffer.dispose(); engine._releaseBuffer(this.index); } }; shapes.set(key, made); return made;
   }
+  const cornersOf = ({ buffers }) => Object.entries(buffers).map(([kind, { buffer, size }]) => new VertexBuffer(engine, buffer, kind, { updatable: false, stride: size, size, type: VertexBuffer.FLOAT }));
+  /** Gives a mesh another shape in the place of its own, as plants have when one comes nearer. Its copies and its program stay, which `setVerticesBuffer` would not see to. */
+  function reshape(mesh, shape) {
+    const { geometry: g, subMeshes: [s] } = mesh, { _vertexBuffers: kinds } = g; for (const b of cornersOf(shape)) { kinds[b.getKind()]?.dispose(); kinds[b.getKind()] = b; }
+    shape.index.references++; engine._releaseBuffer(g._indexBuffer); g._indexBuffer = shape.index; g._totalVertices = s.verticesCount = shape.corners; g._totalIndices = shape.count; g._invalidateVertexBuffers(); g._disposeVertexArrayObjects();
+  }
   /** A mesh of Babylon.js with a shape of the engine, which it does not own. */
   function bare(name, shape, material, [from, count]) {
-    const mesh = new Mesh(name, scene), geometry = new Geometry(`${name} ${++counted}`, scene); for (const [kind, { buffer, size }] of Object.entries(shape.buffers)) geometry.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, { updatable: false, stride: size, size, type: VertexBuffer.FLOAT }), shape.corners);
+    const mesh = new Mesh(name, scene), geometry = new Geometry(`${name} ${++counted}`, scene); for (const b of cornersOf(shape)) geometry.setVerticesBuffer(b, shape.corners);
     shape.index.references++; geometry.setIndexBuffer(shape.index, shape.corners, shape.count, true); mesh.doNotSyncBoundingInfo = true; mesh.alwaysSelectAsActiveMesh = true; mesh.isPickable = false; geometry.applyToMesh(mesh); mesh.releaseSubMeshes(); new SubMesh(0, 0, shape.corners, from, Math.min(count, shape.count - from), mesh, mesh, false); mesh.material = material; mesh.island = true; return mesh;
   }
 
@@ -188,7 +195,7 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
     const copies = o.isInstancedMesh, whole = copies ? o : o.geometry; if (!whole.boundingSphere) whole.computeBoundingSphere(); const made = materialOf(o.material, o.geometry, { copies }), shape = shapeOf(o.geometry), range = rangesOf(o), casts = o.castShadow || (copies && o.name.includes('|')), shared = casts && copies && !o.userData.ranges && !o.material.positionNode && (String(o.material.key).startsWith('surface:') ? Boolean(o.geometry.attributes.bevel) : !o.material.shape), meshes = [bare(o.name || 'thing', shape, made.material, range.picture), ...(casts && !shared ? [bare(`${o.name} shadow`, shape, casterOf(o.material, o.geometry, copies), range.shadow ?? range.picture)] : [])], [mesh, dark] = meshes, place = Matrix.FromArray(o.matrixWorld.elements);
     for (const m of meshes) m.freezeWorldMatrix(place); mesh.receiveShadows = o.receiveShadow; if (made.leaf) covered(mesh);
     if (shared) { const key = `${o.material.side !== THREE.FrontSide} ${Boolean(o.geometry.attributes.bevel)} ${numberOf(shape)} ${range.picture}`; if (!shades.has(key)) shades.set(key, shadeOf(key, shape, range.picture, o)); shades.get(key).members.push(o); }
-    let version = copies ? o.instanceMatrix.version : 0, colors = o.instanceColor?.version ?? 0, last = range, tint = null; const size = copies ? o.instanceMatrix.count : 0, floor = o.geometry.attributes.floorY?.array;
+    let drawn = o.geometry, now3d = shape, version = copies ? o.instanceMatrix.version : 0, colors = o.instanceColor?.version ?? 0, last = range, tint = null; const size = copies ? o.instanceMatrix.count : 0, floor = o.geometry.attributes.floorY?.array;
     const paint = () => { const c = o.instanceColor?.array; for (let i = 0; i < size; i++) { tint[i * 4] = c ? c[i * 3] : 1; tint[i * 4 + 1] = c ? c[i * 3 + 1] : 1; tint[i * 4 + 2] = c ? c[i * 3 + 2] : 1; tint[i * 4 + 3] = floor?.[i] ?? 0; } };
     if (copies) { tint = new Float32Array(size * 4); paint(); for (const m of meshes) { m.thinInstanceSetBuffer('matrix', o.instanceMatrix.array, 16, false); m.thinInstanceSetBuffer('aTint', tint, 4, false); } }
     return { o, mesh, dark, meshes, sync(visible) {
@@ -197,7 +204,8 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
         if (o.instanceMatrix.version !== version) { version = o.instanceMatrix.version; for (const m of meshes) { m.thinInstanceCount = size; m.thinInstanceBufferUpdated('matrix'); } } if ((o.instanceColor?.version ?? 0) !== colors) { colors = o.instanceColor.version; paint(); for (const m of meshes) m.thinInstanceBufferUpdated('aTint'); }
         for (const m of meshes) if (m.thinInstanceCount !== count) m.thinInstanceCount = count;
       }
-      const now = rangesOf(o); if (!same(now.picture, last.picture)) part(mesh, now.picture, shape.count); if (dark && !same(now.shadow ?? now.picture, last.shadow ?? last.picture)) part(dark, now.shadow ?? now.picture, shape.count); last = now;
+      const now = rangesOf(o), other = o.geometry !== drawn; if (other) { drawn = o.geometry; now3d = shapeOf(drawn); for (const m of meshes) reshape(m, now3d); }
+      if (other || !same(now.picture, last.picture)) part(mesh, now.picture, now3d.count); if (dark && (other || !same(now.shadow ?? now.picture, last.shadow ?? last.picture))) part(dark, now.shadow ?? now.picture, now3d.count); last = now;
     }, dispose() { for (const m of meshes) m.dispose(true, false); } };
   }
   /**
@@ -279,13 +287,13 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
   const island = {
     scene, graph, camera, eye, water, sky, sun, wide, stats, quality: Q, uniforms: { density, shafts, focus, blur, exposure }, tasks: { near, all, things3d }, show, sweep,
     get things() { return things; }, get counts() { return { shapes: shapes.size, materials: surfaces.size, pictures: pictures.size, things: things.length }; },
-    resize(w, h) { sure.clear(); width = w; height = h; texel.value.set(1 / w, 1 / h); aoTexel.value.set(2 / w, 2 / h); camera.aspect = w / h; camera.updateProjectionMatrix(); return graph.buildAsync(false); },
+    resize(w, h) { sure.clear(); width = w; height = h; texel.value.set(1 / w, 1 / h); aoTexel.value.set(2 / w, 2 / h); /* whoever gave a camera keeps its shape */ if (!given) { camera.aspect = w / h; camera.updateProjectionMatrix(); } return graph.buildAsync(false); },
     /** Brings everything to a moment, in seconds. Gives a promise when the hour has changed, which is done when the light from around is that of the new hour. `target` is what the camera looks at and `reach` how many metres around it have sharp shadows. */
     update(seconds, { target: aim, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
       camera.updateMatrixWorld(); const settled3d = light(everything);
       sun.diffuse.set(atmosphere.sunColor.r, atmosphere.sunColor.g, atmosphere.sunColor.b); sun.specular.copyFrom(sun.diffuse); sun.intensity = eyes.strength.value = atmosphere.strength;
       sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
-      const { position: p, fov, near: n, far: f } = camera; eye.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked).add(p); eye.setTarget(new Vector3(looked.x, looked.y, looked.z)); eye.fov = THREE.MathUtils.degToRad(fov); eye.minZ = n; eye.maxZ = f; dome.position.copyFrom(eye.position);
+      const { position: p, fov, near: n, far: f } = camera; eye.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked).add(p); /* looking just along x, `setTarget` would push the camera aside */ eye.setTarget(new Vector3(looked.x, looked.y, looked.z === p.z ? p.z + 1e-9 : looked.z)); eye.fov = THREE.MathUtils.degToRad(fov); eye.minZ = n; eye.maxZ = f; dome.position.copyFrom(eye.position);
       eyes.scale.value = camera.projectionMatrix.elements[5] / 2; const distance = p.distanceTo(aim); focus.value = distance; blur.value = walking ? 0 : Q.blur * THREE.MathUtils.clamp(1.4 - distance / 40, 0, 1); exposure.value += (EXPOSURE * (indoors ? 1.6 : 1) - exposure.value) * (1 - Math.exp(-passed * 3));
       box(sun, aim, reach, 20, 340, 160); if (wide) { const s = world.radius * 1.3; box(wide, { x: 0, y: 0, z: 0 }, s, 1, s * 3, s * 1.5); taken.value = 1; }
       burning.value = 0; if (atmosphere.night > 0.05) { const near = lampsInSight(view.lights, camera, Q.lamps); near.forEach((l, i) => lampList[i].fromArray(l)); burning.value = near.length; }
@@ -300,9 +308,9 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
         if (!t.ball || t.moves) { const own = o.isInstancedMesh || o.isSkinnedMesh ? o : o.geometry; if (!own.boundingSphere) continue; (t.ball ??= new THREE.Sphere()).copy(own.boundingSphere).applyMatrix4(o.matrixWorld); } const { ball } = t;
         t.seen &&= sight.intersectsSphere(ball); if (t.seen) t.far = Math.max(0, ball.center.distanceTo(p) - ball.radius); t.shades &&= lies(ball);
       }
-      // What the caller has put into the scene is drawn with the rest and throws shadows too.
+      // What the caller has put into the scene is drawn with the rest and throws shadows too, unless its `metadata` has `castsShadow: false`.
       // Only what is seen goes into the lists: Babylon.js asks every mesh of a list several things, also those it then leaves out.
-      count(); const { picture, water: wet, shade } = shown; picture.meshes = [...others]; wet.meshes = []; shade.meshes = [...others];
+      count(); const { picture, water: wet, shade } = shown; picture.meshes = [...others]; wet.meshes = []; shade.meshes = others.filter((m) => m.metadata?.castsShadow !== false);
       // What is near first, so that little is painted that something else then hides; the sky last.
       const before = []; for (const t of things) if (t.seen) (t.wet ? wet.meshes : before).push(t.wet ? t.mesh : t); before.sort((a, b) => (a.far ?? 0) - (b.far ?? 0)); for (const t of before) picture.meshes.push(t.mesh); picture.meshes.push(dome); for (const t of darkFirst) if (t.dark ? t.shades : t.seen && lies(t.ball)) shade.meshes.push(t.dark ?? t.mesh);
       // The picture that the sun has of the whole island is only taken again when the sun has moved, and without what swims about.
