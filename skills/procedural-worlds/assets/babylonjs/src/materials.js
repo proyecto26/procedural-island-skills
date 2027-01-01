@@ -27,6 +27,7 @@ export function createMaterials(scene, { coder, textures, seen, whole }) {
   const engine = scene.getEngine(), wgsl = engine.isWebGPU, blocks = engine.supportsUniformBuffers, shade = createShade(wgsl, coder);
   // What throws the shadow of one surface goes with it. The few that many share stay.
   const freeCaster = (m) => { m.shadowDepthWrapper?.dispose(); m.dispose(); }, store = createStore(({ material }) => material.dispose()), casters = createStore(freeCaster), common = createStore(freeCaster);
+  const programs = new Map(), programFor = (id, ...more) => { if (!programs.has(id)) programs.set(id, programOf(id, wgsl, ...more)); return programs.get(id); };
   const { camera, around } = seen, shared = (name) => [name, () => SHARED[name].value];
   const ALWAYS = {
     islandView: () => camera.matrixWorldInverse, islandLens: () => camera.projectionMatrix, sunSees: () => ({ elements: seen.sees().m }), cloudsAir: () => SHARED.uClouds.value, aroundNow: () => around.value,
@@ -44,7 +45,7 @@ export function createMaterials(scene, { coder, textures, seen, whole }) {
     const { key, wet = false, room } = source, plain = isPlain(source), leaf = key === 'leaves', unlit = Boolean(source.fragmentNode), blend = source.blend ?? (source.transparent || wet ? BLEND : 0);
     const id = given ?? (plain ? `plain|${copies}` : idOf(source, geometry, copies)), it = plain ? null : codeOf(id, source, geometry, { copies, known });
     const through = leaf || source.light?.()?.through, light = unlit ? null : shade(room ? 'room' : key === 'whale' ? 'whale' : through ? 'through' : 'plain');
-    const program = programOf(id, wgsl, it, light, { blocks, tint: copies, leaf, unlit, blend: Boolean(blend), wet, sunny: wet && whole, far: key === 'sky', shine: Boolean(source.emissiveNode), coded: Boolean(source.look), mark: markOf(source) });
+    const program = programFor(id, it, light, { blocks, tint: copies, leaf, unlit, blend: Boolean(blend), wet, sunny: wet && whole, far: key === 'sky', shine: Boolean(source.emissiveNode), coded: Boolean(source.look), mark: markOf(source) });
     // All that can go wrong is done before there is a material.
     const values = valuesOf(it, room && shade.room(room)), maps = mapsOf(it, program), cut = leaf && cutOut(source), m = new PBRMaterial(`island ${id}`, scene);
     Object.assign(m, {
@@ -65,7 +66,7 @@ export function createMaterials(scene, { coder, textures, seen, whole }) {
   }
   function makeCaster(source, geometry, copies, { sheet, edge, bare, key }) {
     const id = edge || bare ? '' : idOf(source, geometry, copies), it = edge ? roundEdges(edge, copies) : bare ? null : codeOf(id, source, geometry, { copies });
-    const program = it?.vertex && programOf(`shadow ${edge ? copies || edge : id}`, wgsl, it, null, { blocks, tint: copies, unlit: true, dark: true }), maps = program && mapsOf(it, program), cut = source.key === 'leaves' && cutOut(source), m = new PBRMaterial(`island shadow ${id || key}`, scene);
+    const program = it?.vertex && programFor(`shadow ${edge ? copies || edge : id}`, it, null, { blocks, tint: copies, unlit: true, dark: true }), maps = program && mapsOf(it, program), cut = source.key === 'leaves' && cutOut(source), m = new PBRMaterial(`island shadow ${id || key}`, scene);
     // As in three.js, solid things throw it with their far sides, so that they do not darken themselves.
     Object.assign(m, { unlit: true, backFaceCulling: !sheet, cullBackFaces: false, sideOrientation: CounterClockWise, ...cut });
     // A shadow reflects nothing. Otherwise Babylon.js would hand it the light from around, in every draw.

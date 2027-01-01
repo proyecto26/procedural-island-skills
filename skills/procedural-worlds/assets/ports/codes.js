@@ -6,13 +6,14 @@
 // Both: `fields` are the numbers the code reads ({ type, size, node }), `pictures` the names of its textures, `code` or `header` the functions it needs, and RESULT, PLACE and FACING
 //   are variables of the code itself. Rows of a picture are counted from the top.
 // Passes (`pass:…`, `clouds`, `room:…`, `around`): `body` leaves its colour in RESULT. Numbers are `fx.<field>` in WGSL and `<field>` in GLSL, `uTarget` is the size of the picture, and
-//   `see<Picture>(uv)` reads one. GLSL also wants `rowOf(y)`. `pass:final` leaves what a screen wants, and the others light.
+//   `see<Picture>(uv)` reads one; only `seeSun(place)` takes a place in the map of the sun, with its depth, and gives how
+//   much light is there. GLSL also wants `rowOf(y)`, which turns a row from 0 to 1 over where the port draws upside down. `pass:final` leaves what a screen wants, and the others light.
 // Surfaces (all others): `vertex` changes `position` and `normal`, `fragment` sets `albedo`, `normal`, `OUTCOLOR`, `rough`, `relief` and `shine`, and has the word EXTRA where a port
 //   adds lines of its own, ISFRONT for whether one sees the front of it, and, in water, SUNLIT for how much of the sun reaches it, from 0 to 1.
 //   Numbers are `material.<field>`, the colour of a copy is `instance.tint` with the height of its floor as the fourth number,
 //   and `modelMatrix`, `uCameraPosition`, `uViewMatrix`, `uProjectionMatrix`, `vPosition`, `vNormal`, `sample<Picture>`, `sample<Picture>Direct` and `sample<Picture>Grad` are what they say. `early` are the pictures that `vertex` reads.
-// Water also looks through itself, at the picture of the island without it, which is in none of the lists. A port gives it `sampleBehindDirect(uv)`, with the distance from the eye in the
-//   alpha, and `pixelsBehind()`, its size. In GLSL `uprightProjection()` is the projection as it is for a picture with the first row at the bottom.
+// Water also looks through itself, at the picture of the island without it, which is in none of the lists. A port gives it `sampleBehind(uv)` and `sampleBehindDirect(uv)`, with the distance from
+//   the eye in the alpha, and `pixelsBehind()`, its size. GLSL also wants `rowOf(y)`, as above, and `uprightProjection()`, which is the projection as it is for a picture with the first row at the bottom.
 import { details, SHARED } from '@engine/render/detail.js';
 import { FORMAT } from './format.js';
 

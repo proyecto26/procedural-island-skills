@@ -33,15 +33,15 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
 
   async function grow(name, number) {
     here(); walker?.leave();
-    const old = view, next = generateWorld(name, parseSeed(number, 26)), grown = buildWorld(next, { atmosphere }); grown.wind = blowing;
+    let grown = null;
     try {
-      try { island.show(next, grown); } finally { old?.dispose(); }
-      world = next; view = grown; island.sweep();
+      const next = generateWorld(name, parseSeed(number, 26)); grown = buildWorld(next, { atmosphere }); grown.wind = blowing;
+      island.show(next, grown); view?.dispose(); world = next; view = grown; island.sweep();
       const { center: c } = world; game.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z });
       await settle(game, here); return world;
     } catch (error) {
       // Nothing is better than half an island. Who was disposed of has done all this.
-      if (!gone) { world = null; view = null; island.clear(); grown.dispose(); } throw error;
+      if (!gone) { island.clear(); for (const made of new Set([view, grown])) made?.dispose(); world = null; view = null; } throw error;
     }
   }
 

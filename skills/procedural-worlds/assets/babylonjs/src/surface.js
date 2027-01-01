@@ -49,7 +49,8 @@ const WORDS = {
 /** Translated code with the names of Babylon.js in it. */
 export const worded = (wgsl, part, code = '') => { const w = WORDS[wgsl ? 'wgsl' : 'glsl']; return [...w[part], ...w.both].reduce((text, [from, to]) => text.replace(from, to), code); };
 
-const programs = new Map(); let made = 0;
+/** The number of a program, by all that is in it. Islands that come one after the other on a page so find what Babylon.js has compiled. */
+const numbers = new Map(), numberOf = (program) => { const text = JSON.stringify(program); if (!numbers.has(text)) numbers.set(text, numbers.size + 1); return numbers.get(text); };
 /**
  * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. It has a block of its own, written once in a picture. Among the numbers of
  * each material it would have them all sent again, for every mesh.
@@ -74,8 +75,6 @@ export function createMoment(engine, values) {
  * `tint` says that every copy has a colour, `mark` is what goes into the alpha of the picture, `leaf` cuts out leaves, and `unlit` leaves the colour as it is.
  */
 export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', leaf = false, unlit = false, shine = false, far = false, blend = false, wet = false, sunny = false, dark = false, blocks = true, coded = Boolean(it) } = {}) {
-  // Another game on the page may have brought other shaders.
-  const key = `${wgsl}:${blocks}:${id}`, before = programs.get(key); if (before && before.it?.vertex === it?.vertex && before.it?.fragment === it?.fragment) return before.program;
   const k = wgsl ? 0 : 1, v3 = wgsl ? 'vec3f' : 'vec3', v4 = wgsl ? 'vec4f' : 'vec4', own = (type, name, value) => (wgsl ? `var ${name}: ${TYPES[type][0]} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`);
   const fix = (type, name, value) => (wgsl ? `let ${name} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`), varying = (name, type) => (wgsl ? `varying ${name}: ${TYPES[type][0]};` : `varying ${TYPES[type][1]} ${name};`), attribute = (name, type) => (wgsl ? `attribute ${name}: ${TYPES[type][0]};` : `attribute ${TYPES[type][1]} ${name};`);
   const at = (name) => (wgsl ? `fragmentInputs.${name}` : name), to = (name) => (wgsl ? `vertexOutputs.${name}` : name), from = (name) => (wgsl ? `vertexInputs.${name}` : name), held = (name) => (wgsl ? `uniforms.${name}` : name);
@@ -117,7 +116,8 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
     if (used) { moment = true; const top = `CUSTOM_${stage}_DEFINITIONS`; code[top] = `${momentOf(wgsl)}\n${code[top] ?? ''}`; }
   }
   const renamed = new Set(other.map(([n]) => n));
-  const program = { number: ++made, id, code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, moment, uniforms: fields.filter(([n], i) => fields.findIndex(([m]) => m === n) === i && !(moment && n in MOMENT) && !renamed.has(n)).map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })), held }; programs.set(key, { it, program }); return program;
+  const program = { code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, moment, uniforms: fields.filter(([n], i) => fields.findIndex(([m]) => m === n) === i && !(moment && n in MOMENT) && !renamed.has(n)).map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })) };
+  return { ...program, number: numberOf([wgsl, program]), id, held };
 }
 
 /** The plugin. `values` gives each number that the surface reads, by its name, and `pictures` its textures. */
