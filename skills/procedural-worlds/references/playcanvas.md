@@ -90,6 +90,7 @@ node play.mjs "api=webgpu" game                              # the package alone
 - On the first visit the browser has to compile the shaders: 7.5 s until an island stands there (three.js 6.5 s with WebGPU, 9 s with WebGL 2). From the second visit on it is 3 to 4.5 s.
 - One island for each page: time, wind and night are shared by all that is on it.
 - With WebGL 2 the island turns `scene.clusteredLightingEnabled` off, and PlayCanvas cannot turn it on again in the same app, so keep the lights of the game few. A start that lacks something fails before that; one whose shaders the graphics card refuses fails after it. With WebGPU it stays on.
+- The camera of the island is a new one for the lights of the game. A directional light whose shadows stand still (`SHADOWUPDATE_NONE`) needs `shadowBounds`, or one more update, for any new camera of PlayCanvas.
 - It sets `scene.envAtlas`, and its camera has `framePasses`. Post effects and `CameraFrame` of a game do not work with that camera. Screens with elements were not tried.
 - While the hour goes on, the light from all around is made again only every half hour of the island, or when the sky has changed by 8%. The island makes up for it in between, but the materials of the game do not.
 - The rest is as in [integration.md](integration.md): no caves, sound or gameplay.
