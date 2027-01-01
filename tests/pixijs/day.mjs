@@ -1,5 +1,6 @@
 // day.mjs [webgpu|webgl] [fault]: does the light go on evenly while the hour does? PixiJS makes the light from around and the wide shadows again only now and then. A day of four minutes, two seconds at each of several hours: how much the brightness of a picture changes from one to the next,
 // beyond the even change of that stretch. Each place has a browser of its own, as Chrome holds back a page that is not in front. It fails when a step of PixiJS is over MOST of 255 and over twice the largest of three.js. `fault` makes the light from around only every half hour, and has to be found.
+// Then clocks that do not move in every picture, and midnight: how often the light from around is made again.
 import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
 const asked = process.argv.slice(2), api = asked.includes('webgl') ? 'webgl' : 'webgpu', fault = asked.includes('fault'), MOST = 0.6, rows = []; let bad = 0;
 await Promise.all(['street', 'far'].map(async (at) => { const b = await open(), p = await b.newPage(); await p.goto(`http://localhost:5694/index.html?at=${at}&api=${api}&quality=high&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
@@ -9,5 +10,10 @@ await Promise.all(['street', 'far'].map(async (at) => { const b = await open(), 
       const all = []; for (let i = -20; i < 120; i++) { await new Promise(requestAnimationFrame); draw(hour + (fault && n === 'pixi' ? Math.floor(i / 60) * 60 : i) / 600); if (i >= 0) all.push(bright(c)); }
       // The largest step of any twelfth of the picture, less the median step there.
       let worst = 0; for (let k = 0; k < 12; k++) { const steps = all.slice(1).map((v, i) => v[k] - all[i][k]), mid = [...steps].sort((a, z) => a - z)[steps.length >> 1]; for (const s of steps) worst = Math.max(worst, Math.abs(s - mid)); } got[n] = worst; } return got; }, { hour, fault });
-    const wrong = r.pixi > MOST && r.pixi > r.three * 2; if (wrong) bad++; rows.push(''); console.log(`${wrong ? 'WRONG' : 'ok   '} ${api} ${at.padEnd(6)} ${String(hour).padEnd(4)} largest step PixiJS ${r.pixi.toFixed(2)}, three.js ${r.three.toFixed(2)}`); } await b.close(); }));
-console.log(api, rows.length === 14 && !bad ? 'ok' : 'WRONG'); process.exit(bad || rows.length !== 14 ? 1 : 0);
+    const wrong = r.pixi > MOST && r.pixi > r.three * 2; if (wrong) bad++; rows.push(''); console.log(`${wrong ? 'WRONG' : 'ok   '} ${api} ${at.padEnd(6)} ${String(hour).padEnd(4)} largest step PixiJS ${r.pixi.toFixed(2)}, three.js ${r.three.toFixed(2)}`); }
+  // Three seconds of a day of four minutes, which is 0.3 hours. The hour moves on every so many pictures.
+  if (at === 'street') for (const [name, from, every] of [['each picture', 12, 1], ['30 times a second', 12, 2], ['15 times a second', 12, 4], ['once a second', 12, 60], ['over midnight', 23.85, 1]]) {
+    const times = await p.evaluate(async ({ from, every }) => { const { island, spot, atmosphere } = V, go = (h) => { atmosphere.setHour(h % 24); island.update(spot.seconds, { ...spot, passed: 1 / 60 }); APP.render(); }; for (let i = 0; i < 12; i++) { await new Promise(requestAnimationFrame); go(from); } let n = 0, last = island.view3d.environment; for (let i = 0; i < 180; i++) { await new Promise(requestAnimationFrame); go(from + (Math.floor(i / every) * every) / 600); if (island.view3d.environment !== last) { n++; last = island.view3d.environment; } } return n; }, { from, every });
+    const wrong = times > 2; if (wrong) bad++; rows.push(''); console.log(`${wrong ? 'WRONG' : 'ok   '} ${api} the hour moves ${name}: the light from around was made ${times} times`); }
+  await b.close(); }));
+console.log(api, rows.length === 19 && !bad ? 'ok' : 'WRONG'); process.exit(bad || rows.length !== 19 ? 1 : 0);

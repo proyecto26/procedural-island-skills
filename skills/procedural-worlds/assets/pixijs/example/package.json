@@ -1,0 +1,17 @@
+{
+  "name": "coins",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && esbuild --servedir=dist --serve=127.0.0.1:8000"
+  },
+  "dependencies": {
+    "@pixi/3d": "0.2.1",
+    "pixi.js": "8.24.0",
+    "procedural-islands-pixi": "file:./islands"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

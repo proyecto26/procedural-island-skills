@@ -11,7 +11,7 @@ cp -R <this skill>/assets/pixijs/dist ./islands
 npm install pixi.js@8.24.0 @pixi/3d@0.2.1 ./islands
 ```
 
-`dist` holds `pixi.js` and two files with shaders, `code-webgpu.json` and `code-webgl.json`. Serve both beside the game: only the one that is needed is loaded.
+`dist` holds `pixi.js` and two files with shaders, `code-webgpu.json` and `code-webgl.json`. Copy both to where the game's own files are served from, such as `public/`. Only the one that is needed is loaded.
 
 ```js
 import { Application } from 'pixi.js';
@@ -33,22 +33,31 @@ app.ticker.add(({ deltaMS }) => islands.update(deltaMS / 1000, { visitors: [play
 
 | | |
 |---|---|
-| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `whale` |
+| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `paths` |
+| `islands.whale` | where the whale is now: `x`, `y`, `z`, `heading`. `null` on an island without one |
 | `islands.root` | where the game puts its meshes and lights. 1 is a metre, y points up |
 | `look(eye, to)` | places the camera |
 | `walk(at, to)` | walks with W A S D, dragging or two fingers |
 | `heightAt(x, z, from)`, `blockedAt(x, z, radius, from)` | the ground, stairs and floors, and what one bumps into |
 | `hour`, `wind` | can be set at any time |
-| `show(recipe, seed)` | grows another island in the place of this one. What the game added stays |
-| `update(passed, { visitors })` | once for each picture. Doors open for `visitors` |
-| `resize(w, h)`, `dispose()` | after the canvas changed, and at the end |
+| `show(recipe, seed)` | grows another island in the place of this one. What the game added stays. A walk ends and the camera moves |
+| `update(passed, { visitors })` | once for each picture. Doors open for `visitors`, the places of their feet |
+| `resize(w, h)`, `dispose()` | after the canvas changed, and at the end. `dispose` also empties `root` |
 
-`example/` is a small game with five coins to pick up.
+`recipe` is `village`, `town`, `alpine` or `volcanic`, and `quality` is `low`, `medium` or `high`. For another quality, dispose of the island and create it again.
 
-Two things are for the game to handle:
+`assets/pixijs/example` is a small game with five coins to pick up:
+
+```bash
+cp -R <this skill>/assets/pixijs/example ./coins && cp -R <this skill>/assets/pixijs/dist ./coins/islands
+cd coins && npm install && npm start     # http://localhost:8000
+```
+
+Three things are for the game to handle:
 
 - **The graphics card can be lost**, also while the island is being made. Only the game knows what to keep. The example starts the page again with WebGL 2, once.
 - **`await createIslands` can fail**, for instance when a file with shaders is missing. Then nothing of it is left, and it can be called again.
+- **While `show` works, parts of the picture are missing**, for up to three seconds. Cover it, with a fade or the last picture. Asked for several islands meanwhile, it finishes the one it is at and then grows the last.
 
 ## Change the worlds
 
@@ -62,12 +71,12 @@ npm run bake        # new or changed surfaces, ground, water or sky: writes the 
 
 The patterns of the surfaces are written once, in the shader language of three.js. `bake` translates them to WGSL and GLSL and puts them into the materials of PixiJS 3D, by its own extension point for shaders. Light, shadows and reflections are those of PixiJS.
 
-If a game says `no code for ...`, a surface is used in a way that was not baked. Run `bake`.
+If a game says `no code for ...`, a surface is used in a way that was not baked. Run `bake`. It goes through the four recipes named in `WORLDS` in `bake.mjs`: add your own there if it has surfaces that they have not.
 
 Then compare both renderers, side by side:
 
 ```bash
-npm run serve &
+npm run serve &                                              # shot.mjs waits for it
 node shot.mjs "at=street&api=webgpu&quality=high" street     # out/street-three.png and out/street-pixi.png
 node compare.mjs street                                      # fails when they are too far from each other
 ```
@@ -76,8 +85,9 @@ node compare.mjs street                                      # fails when they a
 
 ## Limits
 
-- **Chrome on a computer** is what it was made for and measured on, a Mac with an Apple M2 Max. With WebGPU a picture takes 0.9 to 1.3 times as long as with three.js, and with WebGL 2 1.1 to 1.5 times, as PixiJS then reads the places of all copies from textures. Both keep 60 pictures a second at high quality there, and the first picture comes as soon as with three.js. Edge and Firefox were not tried.
+- **Chrome on a computer** is what it was made for and measured on, a Mac with an Apple M2 Max. With WebGPU a picture takes 0.9 to 1.3 times as long as with three.js, and with WebGL 2 1.1 to 1.5 times, as PixiJS then reads the places of all copies from textures. Both keep 60 pictures a second at high quality there, and the first picture comes about as soon as with three.js, at most 1.2 times as late. Edge and Firefox were not tried.
 - **Safari 27** loses the graphics card with WebGPU on many starts, so `suited()` takes WebGL 2 there. That gives about 21 pictures a second on an iPad at medium quality, where three.js gives 60.
 - **Phones**: neither renderer is fluent on a Galaxy Note 9, at about 9 pictures a second from the air. On an iPhone 18 Pro Max it starts with both APIs, the first time in 3 s with WebGPU and in 20 s with WebGL 2. How fluent it is there was not measured.
-- One island for each `Application`.
+- One island for each page: time, wind and night are shared by all that is on it.
+- While the hour goes on, the light from all around is made again only now and then. The island makes up for it in between, but the materials of the game do not, and can change by up to 8% at once.
 - The rest is as in [integration.md](integration.md): no caves, sound or gameplay.

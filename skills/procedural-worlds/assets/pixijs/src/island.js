@@ -144,17 +144,19 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, plain =
   /** About how strong the light from around is now, for red, green and blue. */
   const strongNow = (to) => { const { top, horizon } = surroundings.update().air; return to.set(top.r, top.g, top.b).multiplyScalar(0.4).add({ x: horizon.r * 0.6, y: horizon.g * 0.6, z: horizon.b * 0.6 }).multiplyScalar(atmosphere.ambient); };
   // PixiJS filters a new cube with 1024 looks for each of its pixels, which takes longer than a picture may. So while the hour goes on slowly, as in a game with days, `around` makes up for how much brighter or
-  // darker the sky has become, and the cube is made again only when that is more than OFF, or after LONG hours. The wide shadows follow the sun every STEP hours. Whoever drags the hour or stops gets all of it at once.
-  const STEP = 0.1, LONG = 0.5, OFF = 0.08; let last = null, since = 0, castFor = null, made = null;
+  // darker the sky has become, and the cube is made again only when that is more than OFF, or after LONG hours. The wide shadows follow the sun every STEP hours. A jump gets all of it at once.
+  // A clock may stand still for some pictures and go on, as one of 30 steps a second does, so the hour counts as fixed only after REST milliseconds.
+  const STEP = 0.1, LONG = 0.5, OFF = 0.08, REST = 1500, apart = (a, b) => { const d = Math.abs(a - b) % 24; return Math.min(d, 24 - d); }; let last = null, moved = 0, since = 0, castFor = null, made = null;
   const turn = (l) => { const { x, y, z } = atmosphere.sunDirection; l.position.set(x * 100, y * 100, z * 100); l.lookAt({ x: 0, y: 0, z: 0 }); };
   const make = () => { litFor = atmosphere.hour; since = 0; made?.cube.destroy(true); const strong = strongNow(new THREE.Vector3()); made = { strong, cube: createCube(renderer, AROUND, (n) => texture(details()[n.toLowerCase()]), { ground: (down) => surroundings.ground(down, tint).toArray(), strength: atmosphere.ambient }) }; };
   const use = () => { const old = view3d.environment; view3d.environment = made.cube; whole.copy(made.strong); made = null; old?.destroy(true); }, cast = () => { castFor = atmosphere.hour; if (wide) { turn(wide); wide.refreshShadows(); snap = true; } };
-  function light() {
-    const { hour } = atmosphere, still = hour === last, far = Math.abs(hour - litFor); last = hour; since++; if (litFor === hour && castFor === hour && !made) return;
+  function light(atOnce) {
+    const { hour } = atmosphere, now = performance.now(), far = apart(hour, litFor); if (hour !== last) moved = now; last = hour; since++; if (litFor === hour && castFor === hour && !made) return;
+    const still = now - moved > REST;
     sun.color = srgb(atmosphere.sunColor); sun.intensity = atmosphere.strength; eyes.strength.value = atmosphere.strength; turn(sun); strongNow(around.value).divide(whole);
-    if (litFor === null || still || far >= 1) { if (litFor !== hour) make(); if (made) use(); cast(); }
+    if (litFor === null || atOnce || far >= 1) { if (litFor !== hour) make(); if (made) use(); cast(); }
     // One of these in a picture: the colours are drawn, then PixiJS filters them.
-    else if (made) use(); else if (since >= 6 && (far >= LONG || around.value.toArray().some((v) => Math.abs(v - 1) > OFF))) make(); else if (Math.abs(hour - castFor) >= STEP) cast();
+    else if (made) use(); else if (since >= 6 && ((still && far) || far >= LONG || around.value.toArray().some((v) => Math.abs(v - 1) > OFF))) make(); else if (apart(hour, castFor) >= (still ? 1e-9 : STEP)) cast();
     strongNow(around.value).divide(whole);
   }
 
@@ -390,7 +392,7 @@ vec4 sampleBehind(vec2 uv) { return sampleBehindDirect(uv); }` } } }) };
      * what is hidden, so that all shaders are made before somebody plays.
      */
     update(seconds, { target, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
-      clock++; camera.updateMatrixWorld(); light(); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
+      clock++; camera.updateMatrixWorld(); light(everything); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
       const { position: p, fov, near, far } = camera, c = view3d.camera; Object.assign(c, { fov, near, far }); c.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked); ahead.copy(looked); looked.add(p); c.lookAt({ x: looked.x, y: looked.y, z: looked.z }); heaven.position.set(p.x, p.y, p.z);
       eyes.scale.value = camera.projectionMatrix.elements[5] / 2; const distance = p.distanceTo(target); focus.value = distance; blur.value = walking ? 0 : Q.blur * THREE.MathUtils.clamp(1.4 - distance / 40, 0, 1);
       // Eyes get used to the dark of a room.

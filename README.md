@@ -55,7 +55,7 @@ islands.root.addChild(player);
 app.ticker.add(({ deltaMS }) => islands.update(deltaMS / 1000));
 ```
 
-The island is made of meshes, materials, lights and shadows of PixiJS 3D, so what the game adds is lit by the same sun. Both renderers draw the same worlds with the same detail, and pictures of both are compared after each change. [How to use it](skills/procedural-worlds/references/pixijs.md).
+The island is made of meshes, materials, lights and shadows of PixiJS 3D, so what the game adds is lit by the same sun. Both renderers draw the same worlds with the same detail, and a set of tests compares pictures of both. [How to use it](skills/procedural-worlds/references/pixijs.md).
 
 Islands are 160 to 190 m across. `radius` in the recipe makes them larger or smaller.
 
@@ -70,7 +70,7 @@ The same recipe and seed always give the same world, to the last bit, in every b
 - No caves, dungeons, sound or gameplay such as keys, enemies and puzzles. The whale is the only animal.
 - Towers, attics and balconies cannot be entered.
 - With three.js it needs version 0.188 and its `WebGPURenderer`. For a game on the classic `WebGLRenderer` there is [engine 0.1.1](https://github.com/proyecto26/procedural-island-skills/tree/7309047/skills/procedural-worlds/assets/engine), with the same worlds.
-- Tried on a Mac only: WebGPU in Chrome and Safari, WebGL 2 in Chrome, Safari and Firefox. The automatic tests write every shader but do not draw.
+- Tried mostly on a Mac: WebGPU in Chrome and Safari, WebGL 2 in Chrome, Safari and Firefox. The automatic tests write every shader but do not draw.
 - With PixiJS 3D it needs exactly `@pixi/3d` 0.2.1 and `pixi.js` 8.24.0. Made for Chrome on a computer: [the guide](skills/procedural-worlds/references/pixijs.md#limits) says how it does elsewhere.
 - High quality is heavy: 2.1 to 5.3 million triangles per frame, 5 to 9 ms at 1920 x 1080 on an Apple M2 Max in Chrome. `medium` and `low` are faster, but draw nearly as many triangles. A Galaxy Note 9 draws about 8 pictures a second at low quality from the air.
 

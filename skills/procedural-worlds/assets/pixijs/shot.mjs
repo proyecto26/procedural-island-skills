@@ -7,7 +7,8 @@ const b = await open(), p = await b.newPage({ viewport: { width: 1200, height: 1
 setTimeout(() => { wrong.push('too slow'); end(); }, 110000);
 p.on('console', (m) => { const t = m.text().slice(0, 600); if (QUIET.test(t)) return; seen.set(t.slice(0, 420), (seen.get(t.slice(0, 420)) ?? 0) + 1); if (m.type() === 'error' || BAD.test(t)) wrong.push(t); }); p.on('requestfailed', (r) => wrong.push(`not loaded ${r.url()}`));
 let broken; const stop = new Promise((r) => { broken = r; }); p.on('pageerror', (e) => { wrong.push(e.stack.slice(0, 1200)); broken(); }); p.on('crash', () => { wrong.push('the page crashed'); broken(); });
-const sole = /\bsole\b/.test(query); await p.goto(`http://localhost:5694/${sole ? 'pixi' : 'index'}.html?strict=1&${query}`, { waitUntil: 'commit' }); await Promise.race([stop, p.waitForFunction(() => window.DONE, null, { timeout: 95000 }).catch(() => wrong.push('not done'))]);
+const sole = /\bsole\b/.test(query); for (let i = 0; i < 100 && !await fetch('http://localhost:5694/index.html').then((r) => r.ok, () => false); i++) await new Promise((r) => setTimeout(r, 200));
+await p.goto(`http://localhost:5694/${sole ? 'pixi' : 'index'}.html?strict=1&${query}`, { waitUntil: 'commit' }); await Promise.race([stop, p.waitForFunction(() => window.DONE, null, { timeout: 95000 }).catch(() => wrong.push('not done'))]);
 for (const id of sole || /\bquick\b/.test(query) ? ['pixi'] : ['three', 'pixi']) {
   if (!await p.$(`#${id}`)) { wrong.push(`no picture of ${id}`); continue; } const png = await p.locator(`#${id}`).screenshot({ path: `out/${name}-${id}.png` });
   // How much the picture varies. A canvas that nothing was drawn to has one colour.

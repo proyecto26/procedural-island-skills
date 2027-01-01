@@ -1,6 +1,9 @@
 // PixiJS makes each pipeline of WebGPU and each program of WebGL at the first draw that needs it, one after the other, and an island needs about a hundred at once.
 // Here they are asked for all together beforehand, in the way that leaves the browser free, and the picture waits for them. For WebGPU only `getPipeline` and `draw` of PixiJS are used, for WebGL its shader and geometry systems. It does not cure the loss of the graphics card in Safari 27 (IPAD.md).
-const ready = new WeakMap();
+const ready = new WeakMap(), turns = new WeakMap();
+
+/** Does `work` when all that was asked for before on this renderer is done, well or not. Two islands must not prepare their shaders at once, as both change how PixiJS draws meanwhile. */
+export function inTurn(renderer, work) { const mine = Promise.resolve(turns.get(renderer)).then(work); turns.set(renderer, mine.catch(() => {})); return mine; }
 
 /** What PixiJS 3D draws once and keeps, the table for reflections and the filtered light from around, may not be left out: it would stay empty. `on.whole` tells when one of them is drawn. */
 function heedOnce({ environment3d: around }, on) {

@@ -1,7 +1,8 @@
 // Pages for the tests, run from assets/pixijs: out/page.js draws with both engines, out/pixi.js is the same page with PixiJS alone, and out/app.js a whole app. The last two read the shaders of dist/, as a game does.
 import { build } from '../../skills/procedural-worlds/assets/pixijs/node_modules/esbuild/lib/main.js'; import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { both, engine, pages, sole } from '../../skills/procedural-worlds/assets/pixijs/build.mjs';
-const tests = import.meta.dirname, here = new URL('../../skills/procedural-worlds/assets/pixijs', import.meta.url).pathname;
+import { resolve } from 'node:path';
+const tests = import.meta.dirname, here = resolve(tests, '../../skills/procedural-worlds/assets/pixijs');
 // The public page with PixiJS: `node ../../../../tests/pixijs/build.mjs site <checkout of gh-pages>` puts pixi.js and the shaders beside its page.js. All of the page is in it as it is there, except what draws: that comes from site/.
 if (process.argv[2] === 'site') {
   const { readdir } = await import('node:fs/promises'), root = process.argv[3], code = (await readdir(root)).filter((n) => /^v\d+$/.test(n)).sort((a, b) => b.slice(1) - a.slice(1))[0], to = `${root}/${code}`;
