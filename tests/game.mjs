@@ -38,15 +38,17 @@ const ENGINES = {
           for (let i = 0; i < 2; i++) out.refused.push(`${name} ${await start(codes).then((made) => { made.dispose(); return 'made'; }, told)}`); left(`refused ${name}`);
         }
         // Who listens in the game may fail just when something is put into the app or taken out of it, and what went wrong first is what one is told.
-        for (const [who, what] of [[app.root, 'childinsert'], [scene.layers, 'add']]) {
-          const watch = who.on(what, () => { throw new Error('of the game'); }), said = await start(good).then((made) => { made.dispose(); return 'made'; }, told); watch.off(); if (said !== 'of the game') out.left.push(`${what}: ${said}`); left(what);
+        for (const [who, what, name] of [[app.root, 'childinsert', 'island camera'], [app.root, 'childinsert', 'sun'], [app.root, 'childinsert', 'island sun'], [scene.layers, 'add', 'island'], [scene.layers, 'add', 'island water']]) {
+          const watch = who.on(what, (one) => { if (one.name === name) throw new Error('of the game'); }), said = await start(good, 'alpine', 'high').then((made) => { made.dispose(); return 'made'; }, told); watch.off(); if (said !== 'of the game') out.left.push(`${name}: ${said}`); left(name);
         }
+        // It may also throw nothing at all.
+        const nothing = app.root.on('childinsert', () => { throw null; }); out.nothing = await start(good).then(() => 'made', (e) => e); nothing.off(); left('nothing');
         const watch = app.root.on('childremove', () => { throw new Error('of the game'); }); out.first = await start(good, 'nowhere').then(() => 'made', told); watch.off(); left('nowhere');
         // Lights in clusters are only given up for an island that has all its shaders.
-        scene._clusteredLightingEnabled = true; await start({ ...good, 'pass:final': undefined }).then(() => {}, told); out.clusters = scene.clusteredLightingEnabled; await start(good).then((made) => made.dispose());
+        scene._clusteredLightingEnabled = true; for (const name of ['pass:final', 'sky', 'drift']) await start(Object.fromEntries(Object.entries(good).filter(([k]) => !k.startsWith(name)))).then(() => {}, told); out.clusters = scene.clusteredLightingEnabled; await start(good).then((made) => made.dispose());
         // The numbers that a game shares with its own shaders stay as they are, whatever they are called.
         const names = [...new Set(Object.values(good).flatMap((it) => Object.keys(it?.fields ?? {})).flatMap((n) => [n, `${n}_0`]))]; for (const n of names) device.scope.resolve(n).setValue(12345);
-        const town = await start(good, 'town'); town.update(0.02); app.render(); out.wind = device.scope.resolve('islandWind').getValue(); town.dispose(); out.taken = names.filter((n) => device.scope.resolve(n).getValue() !== 12345); out.names = names.length;
+        const town = await start(good, 'town'); out.wind = device.scope.resolve('islandWind').getValue(); town.update(0.02); app.render(); town.dispose(); out.taken = names.filter((n) => device.scope.resolve(n).getValue() !== 12345); out.names = names.length;
         // The light from around is made again when the hour jumps, and then there is nothing left to make up for.
         const one = await start(good); one.hour = 22; one.update(0.02); app.render(); out.even = [...device.scope.resolve('islandAround').getValue()].map((n) => n.toFixed(3)).join(); one.dispose(); return out;
       },
@@ -58,7 +60,7 @@ const engine = process.env.ENGINE ?? 'playcanvas', { port, page: inPage } = ENGI
 
 async function play({ host, draw, drawn, stays, counts, held, light, trip, more }) {
   const { createIslands } = window, { api } = window.islands, good = await (await fetch(`code-${api}.json`)).json(), out = { api, left: [] }, told = (e) => e.message.slice(0, 60), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const without = (begins) => Object.fromEntries(Object.entries(good).filter(([name]) => !name.startsWith(begins))), start = (code, recipe = 'alpine') => createIslands(host, { recipe, seed: 7, quality: 'low', codes: { [api]: code } });
+  const without = (begins) => Object.fromEntries(Object.entries(good).filter(([name]) => !name.startsWith(begins))), start = (code, recipe = 'alpine', quality = 'low') => createIslands(host, { recipe, seed: 7, quality, codes: { [api]: code } });
   // Asked for more while one is prepared: the one it is at, and then the last.
   const first = window.islands.show('village', 9).then((w) => w.recipe, told); await wait(50);
   out.many = (await Promise.all([first, ...[['volcanic', 5], ['town', 3], ['alpine', 7]].map(([name, seed]) => window.islands.show(name, seed).then((w) => w.recipe, told))])).join();
@@ -94,6 +96,6 @@ await Promise.all(apis.map(async (api) => {
   is(`it draws with ${got.api}`, got.api === api); is('several islands', got.many === 'village,alpine,alpine,alpine'); is('the things of the game', got.stays && got.box); for (const left of got.left) is(left, false);
   for (const [name, said] of Object.entries(got.failed)) is(`${name} did not fail`, said !== 'made'); is('an old file', /another version/.test(got.failed.old)); is('a failing picture', got.failed['a picture'] === 'of the game');
   is('another in its place', /brick.*,alpine$/.test(got.replaced) && got.between === 'true,true,'); is('gone meanwhile', /disposed of/.test(got.gone)); is('once more', got.again === 'alpine'); is(`grows by ${got.grows}`, got.grows.every((n) => n <= 0));
-  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); for (const said of got.refused) is(said, /refused a shader/.test(said)); is(`told ${got.first}`, /No recipe/.test(got.first)); is('lights in clusters', got.clusters); is(`takes ${got.taken}`, got.names > 50 && !got.taken.length); is(`wind ${got.wind}`, got.wind === 1); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
+  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); for (const said of got.refused) is(said, /refused a shader/.test(said)); is(`told ${got.first}`, /No recipe/.test(got.first)); is('lights in clusters', got.clusters); is(`told ${got.nothing}`, got.nothing === null); is(`takes ${got.taken}`, got.names > 50 && !got.taken.length); is(`wind ${got.wind}`, got.wind === 1); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
 }));
 for (const w of new Set(wrong)) console.log('WRONG', w); await browser.close(); process.exit(wrong.length ? 1 : 0);

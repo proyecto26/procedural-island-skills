@@ -36,7 +36,7 @@ export function createFrame(app, { passes, camera, eye, sun, textures: pictures,
   eye.framePasses = made; gone(() => { eye.framePasses = []; });
 
   return {
-    lists, theirs, passes: made,
+    lists, passes: made,
     /** Where the sun looks from: the matrix of the map of the whole island or, without one, of the near one. */
     sees: () => shadow(sun.wide ?? sun.near),
     /** Hands the water what is behind it, and the shadows of the whole island. */

@@ -35,8 +35,8 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
   const { camera } = island, target = camera.position.clone();
   let world = null, view = null, walker = null, seconds = 0, blowing = wind, latest = null, gone = false;
   const here = () => { if (gone) throw new Error('This island was disposed of.'); };
-  /** Takes everything back. `failed` is the error for which this is done, if there is one. */
-  const end = (failed) => { gone = true; undo([leave, () => walker?.dispose(), () => island.dispose(), () => view?.dispose()], failed); };
+  /** Takes everything back. `failed` holds the error for which this is done, if there is one. */
+  const end = (...failed) => { gone = true; undo([leave, () => walker?.dispose(), () => island.dispose(), () => view?.dispose()], ...failed); };
 
   async function grow(name, number) {
     here(); walker?.leave();

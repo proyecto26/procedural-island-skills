@@ -1,8 +1,8 @@
 // Who frees what. What a port makes for the graphics card stays there until somebody frees it.
 
-/** Does all `steps`, also those after one that fails, and throws the first error in the end: `failed`, if that is why they are done. */
-export function undo(steps, failed) {
-  const wrong = failed ? [failed] : []; for (const step of steps) try { step(); } catch (error) { wrong.push(error); } if (wrong.length) throw wrong[0];
+/** Does all `steps`, also those after one that fails, and throws the first error in the end: that in `failed`, if one is why they are done. */
+export function undo(steps, ...failed) {
+  const wrong = failed; for (const step of steps) try { step(); } catch (error) { wrong.push(error); } if (wrong.length) throw wrong[0];
 }
 
 /** What was made, last first, is taken back when an island goes, and also when its start `failed`, so that a game can try again. `free` says how one thing is taken back. */
@@ -10,7 +10,7 @@ export function createKeeper(free = (thing) => thing.dispose()) {
   const made = [];
   return {
     keep(thing) { made.push(thing); return thing; },
-    dispose(failed) { undo(made.splice(0).reverse().map((thing) => () => free(thing)), failed); },
+    dispose(...failed) { undo(made.splice(0).reverse().map((thing) => () => free(thing)), ...failed); },
   };
 }
 

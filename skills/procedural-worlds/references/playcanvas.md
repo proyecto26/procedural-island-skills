@@ -49,7 +49,7 @@ app.start();
 
 `recipe` is `village`, `town`, `alpine` or `volcanic`, and `quality` is `low`, `medium` or `high`. For another quality, dispose of the island and create it again. 1 is a metre, y points up, and what looks ahead looks to -z.
 
-A `StandardMaterial` of the game takes the light of the sun and of the sky. What the game puts into the World layer throws shadows on the island, unless its `render` component has `castShadows: false`. What one can see through is drawn after the water.
+A `StandardMaterial` of the game takes the light of the sun and of the sky. What the game puts into the World layer throws shadows on the island, but not into the haze or onto the sea, unless its `render` component has `castShadows: false`. What one can see through is drawn after the water.
 
 `assets/playcanvas/example` is a small game with five coins to pick up:
 

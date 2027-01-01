@@ -50,7 +50,7 @@ engine.runRenderLoop(() => {
 
 `recipe` is `village`, `town`, `alpine` or `volcanic`, and `quality` is `low`, `medium` or `high`. For another quality, dispose of the island and create it again.
 
-The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. `dispose()` puts that setting back as it was. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black. They throw shadows on the island; a mesh with `metadata: { castsShadow: false }` does not.
+The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. `dispose()` puts that setting back as it was. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black. They throw shadows on the island, but not into the haze or onto the sea; a mesh with `metadata: { castsShadow: false }` does not.
 
 `assets/babylonjs/example` is a small game with five coins to pick up:
 

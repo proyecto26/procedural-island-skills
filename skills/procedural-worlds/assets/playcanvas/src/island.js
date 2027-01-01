@@ -42,9 +42,9 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
   // Nothing of it is ever drawn. It only says where the shadows of the whole island begin.
   const start = Object.assign(shapes.mesh('start', ...skyOf(), [0, 0], new GraphNode('start')), { castShadows: true, _aabb: sun.firstOfAll, _updateAabb: false }); start.setInstancing(true); keep({ dispose: () => shapes.free(start) });
 
-  let world = null, view = null, things = [], throwers = [], guests = []; const stats = { copies: 0, meshes: 0 };
+  let world = null, view = null, things = [], throwers = []; const stats = { copies: 0, meshes: 0 };
   function empty() {
-    for (const list of Object.values(lists)) list.clearMeshInstances(); lists.island.addMeshInstances([dome], true); guests = []; maker.clear(); things = []; throwers = [];
+    for (const list of Object.values(lists)) list.clearMeshInstances(); lists.island.addMeshInstances([dome], true); maker.clear(); things = []; throwers = [];
   }
   keep({ dispose: empty });
   const enter = ({ mesh, wet }) => { if (mesh) (wet ? lists.water : lists.island).addMeshInstances([mesh], true); };
@@ -57,6 +57,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     view.root.traverse((o) => { const thing = maker.of(o, enter); if (thing) things.push(thing); });
     if (view.whale) things.push(maker.spray(view.whale.spray)); for (const o of watersOf(water)) things.push(maker.water(o, view));
     throwers = [...things.filter((thing) => thing.dark), ...maker.shared.values()]; for (const thing of things) enter(thing);
+    // The map of the whole island is seldom taken again, so it only has what stays where it is: not the whale, and nothing of the game.
     lists.island.addShadowCasters(throwers.map(({ dark }) => dark)); lists.whole.addShadowCasters([start, ...throwers.filter((thing) => !thing.moves).map(({ dark }) => dark)]);
     stats.copies = things.reduce((n, { o }) => n + (o.isInstancedMesh ? o.instanceMatrix.count : 0), 0); stats.meshes = things.length; settled = false; return stats;
   }
@@ -78,11 +79,9 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     Object.assign(eye, { fov, nearClip: near, farClip: far, aspectRatio: aspect });
   }
   /** What is drawn, and in which order: what is near first, so that little is painted that something else then hides. What one can see through goes by the order of the engine. */
-  function list(takes) {
+  function list() {
     for (const { mesh, seen, far, o } of things) if (mesh) { mesh.visible = seen; mesh.drawOrder = mesh.material.transparent ? o.renderOrder : far; }
     for (const { dark, shades } of throwers) dark.visible = shades;
-    // What the game has put into its layers throws shadows also into the map of the whole island.
-    if (takes) { lists.whole.removeShadowCasters(guests); guests = frame.theirs.flatMap((layer) => [...layer.shadowCasters]); lists.whole.addShadowCasters(guests); }
   }
 
   const island = {
@@ -100,7 +99,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     update(seconds, { target, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
       camera.updateMatrixWorld(); daylight.update(everything); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
       const takes = takeWhole(); follow(); finish.update(target, view.lights, { indoors, passed, walking }); sun.update(target, reach, world.radius, takes);
-      sight.sort(view, things, maker.shared.values(), { target, reach, everything, wholly: everything || takes }); list(takes);
+      sight.sort(view, things, maker.shared.values(), { target, reach, everything, wholly: everything || takes }); list();
     },
     /** Draws until all shaders are made and a whole picture is on the screen. `update` brings the island to the moment of each picture, and `check` may throw to stop it. */
     async settle(update, check = () => {}, calm = () => {}) {
@@ -110,11 +109,10 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
       const refuse = (why) => { if (why) throw new Error(`The graphics card refused a shader: ${why}`); };
       const heeded = async (work) => { device.wgpu?.pushErrorScope('validation'); let wrong; try { work(); } finally { wrong = device.wgpu?.popErrorScope(); } refuse((await wrong)?.message); };
       // With WebGL 2 the shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app, and is only turned off
-      // when nothing else can be missing. With WebGPU it ignores this.
-      scene.clusteredLightingEnabled = false;
+      // after the first `update`, when nothing can be missing any more. With WebGPU it ignores this.
       // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there. The light from around is
       // already drawn here.
-      await heeded(() => { update(); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); }); await ready(); await heeded(draw);
+      await heeded(() => { update(); scene.clusteredLightingEnabled = false; app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); }); await ready(); await heeded(draw);
       for (let whole = 0; whole < 2;) { draw(); await rest(); whole = await ready() ? whole + 1 : 0; }
       const broken = [daylight.shader, ...frame.passes.map((pass) => pass.made?.shader), ...materials.shaders()].find((shader) => shader?.failed); refuse(broken?.name); settled = true; stale = true; calm();
       // The game would stand still while the graphics card is busy with the first one.
