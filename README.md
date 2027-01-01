@@ -6,7 +6,7 @@ There is no build step. GitHub Pages serves the files as they are here:
 
 | Files | What they do |
 |---|---|
-| `index.html` | The page. It loads `page.js`, or `pixi.js` or `babylon.js` if the address has `engine=pixi` or `engine=babylon` |
+| `index.html` | The page. It loads `page.js`, or `pixi.js`, `babylon.js` or `playcanvas.js` if the address has `engine=pixi`, `engine=babylon` or `engine=playcanvas` |
 | `v` and a number, such as `v2/` | Its code. Every version has a folder of its own, and the one before stays: see [Change it](#change-it) |
 | `pictures/` | Photos to look at while an island grows, and the card for shared links |
 | `fonts/` | The typeface [Grenze](https://github.com/Omnibus-Type/Grenze) |
@@ -21,7 +21,7 @@ In the folder with the code:
 | `viewer.js` | Shows an island and moves the camera: from the air, on foot or beside the whale |
 | `stage.js`, `letters.js` | What draws the island and its name with three.js |
 | `pixi.js`, `code-webgpu.json`, `code-webgl.json` | The same page with PixiJS and PixiJS 3D instead of three.js, and the shaders for it. Made from the files here: see [Change it](#change-it) |
-| `babylon.js` | The same page with Babylon.js, with the same two files of shaders. Made in the same way |
+| `babylon.js`, `playcanvas.js` | The same page with Babylon.js and with PlayCanvas, with the same two files of shaders. Made in the same way |
 | `cover.js` | The name of the island that stands in the sea behind it |
 | `islands.js`, `worker.js` | Make islands beside the page, so that it does not stand still meanwhile. The first one is begun before three.js has arrived |
 | `stick.js` | The thumb-stick for touch screens |
@@ -43,7 +43,7 @@ Then open http://localhost:8000. From another device, over plain http, the page 
 
 The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and on iPads and iPhones, and with WebGL 2 in Firefox and wherever WebGPU is missing. Add `renderer=webgpu` or `renderer=webgl` to choose. If WebGPU fails on the way, the page starts again with `renderer=webgl` on the same island. The label under the buttons at the top tells which one is at work, and is a switch on devices that have both.
 
-Three.js draws the page. Add `engine=pixi` to have it drawn by PixiJS, or `engine=babylon` for Babylon.js. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with another engine: on phones, on iPads and in Safari PixiJS is still slower or less steady and Babylon.js was not tried, and Firefox was not tried with either. To test such a device all the same, add `try` as well: `?engine=pixi&try`. If the other engine fails, the page starts again on the same island, first with `renderer=webgl` and then with three.js.
+Three.js draws the page. Add `engine=pixi` to have it drawn by PixiJS, `engine=babylon` for Babylon.js or `engine=playcanvas` for PlayCanvas. On computers, Chrome and browsers built like it show a switch for that. Elsewhere three.js draws, also for a link with another engine: on phones, on iPads and in Safari PixiJS is still slower or less steady and the others were not tried, and Firefox was not tried with any of them. To test such a device all the same, add `try` as well: `?engine=pixi&try`. If another engine fails, the page starts again on the same island, first with `renderer=webgl` and then with three.js.
 
 The address only holds what somebody chose. Links from before, with `pixi`, `webgpu` or `webgl` alone, still work, and are written the new way when the page opens.
 
@@ -53,7 +53,7 @@ The address only holds what somebody chose. Links from before, with `pixi`, `web
 - **After a change to the page itself:** `node tools/update.mjs --page`.
 - **When islands look different:** `bash tools/photos.sh 8000` takes new photos from the page on your computer. It needs [agent-browser](https://www.npmjs.com/package/agent-browser) and `cwebp`, and runs on macOS.
 
-- **After either of them:** `node ../../../../tests/pixijs/build.mjs site <this folder>` in [`skills/procedural-worlds/assets/pixijs/`](https://github.com/proyecto26/procedural-island-skills/tree/main/skills/procedural-worlds/assets/pixijs) on the branch `main` makes `pixi.js` again, and `node ../../../../tests/babylonjs/build.mjs <this folder>` in `skills/procedural-worlds/assets/babylonjs/` makes `babylon.js`. Without them, those engines would go on with the page as it was before.
+- **After either of them:** `node ../../../../tests/pixijs/build.mjs site <this folder>` in [`skills/procedural-worlds/assets/pixijs/`](https://github.com/proyecto26/procedural-island-skills/tree/main/skills/procedural-worlds/assets/pixijs) on the branch `main` makes `pixi.js` again, `node ../../../../tests/babylonjs/build.mjs <this folder>` in `skills/procedural-worlds/assets/babylonjs/` makes `babylon.js`, and `node ../../../../tests/playcanvas/build.mjs <this folder>` in `skills/procedural-worlds/assets/playcanvas/` makes `playcanvas.js`. Without them, those engines would go on with the page as it was before.
 
 The first two also renew the list of files in `index.html`, and give the folder with the code its next number if the present one is already out. That is needed: browsers keep files for ten minutes, and Safari goes on with the scripts in its memory even when somebody loads the page again. Under the same addresses they would run old and new files together.
 
@@ -61,4 +61,4 @@ A page that is open during an update, or a tab that a phone brings back days lat
 
 ## License
 
-[MIT](LICENSE), like the skill. three.js is MIT too (its license is in `three/`), PixiJS as well (`pixi.LICENSE.txt` beside `pixi.js`), Babylon.js is under the Apache License 2.0 (`babylon.LICENSE.txt` beside `babylon.js`), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).
+[MIT](LICENSE), like the skill. three.js is MIT too (its license is in `three/`), PixiJS and PlayCanvas as well (`pixi.LICENSE.txt` and `playcanvas.LICENSE.txt` beside their files), Babylon.js is under the Apache License 2.0 (`babylon.LICENSE.txt` beside `babylon.js`), and Grenze is under the SIL Open Font License ([license](fonts/OFL.txt)).

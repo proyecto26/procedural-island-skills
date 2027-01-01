@@ -58,4 +58,4 @@ if (out) {
 }
 if (fetched) { mkdirSync('update.old'); for (const part of PARTS) { renameSync(`${NEXT}/${part}`, `update.old/${part}`); renameSync(`${NEW}/${part}`, `${NEXT}/${part}`); } }
 renameSync('index.new.html', 'index.html'); if (fetched) { remove('update.old'); remove(NEW); }
-console.log(`${NEXT}: ${files.size} files listed. Now make ${NEXT}/pixi.js again: see README.md`);
+console.log(`${NEXT}: ${files.size} files listed. Now make the files of the other engines in ${NEXT} again: see README.md`);
