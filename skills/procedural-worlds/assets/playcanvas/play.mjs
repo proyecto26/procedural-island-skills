@@ -1,0 +1,6 @@
+// play.mjs "query" name ["expression"]: opens the page of a game that has the package alone, takes a picture to out/<name>.png and tells what an expression gives (globals: islands, app).
+import { open } from '../ports/tools/browser.mjs';
+const [query = '', name = 'game', ask] = process.argv.slice(2), b = await open(), p = await b.newPage({ viewport: { width: 1200, height: 720 } }), seen = new Set(); let bad = 0;
+p.on('console', (m) => { const t = m.text().slice(0, 300); if (t.startsWith('SAY ')) console.log(t.slice(4)); else if ((m.type() === 'error' || /rror|nvalid|arning/.test(t)) && !seen.has(t)) { bad = 1; seen.add(t); if (seen.size < 6) console.log('WRONG', t); } }); p.on('pageerror', (e) => { bad = 1; console.log('WRONG', e.stack.slice(0, 500)); });
+await p.goto(`http://localhost:5696/game.html?${query}`); await p.waitForFunction(() => window.DONE, null, { timeout: 50000 }).catch(() => { bad = 1; console.log('WRONG not done'); });
+if (!bad || seen.size) { console.log((await p.evaluate(() => window.LOG ?? [])).join('\n')); if (ask) console.log(await Promise.race([p.evaluate(ask), new Promise((r) => setTimeout(() => { bad = 1; r('WRONG the expression takes more than 50 seconds'); }, 50000))])); await p.waitForTimeout(700); await p.screenshot({ path: `${import.meta.dirname}/out/${name}.png` }); } await b.close(); process.exit(bad);

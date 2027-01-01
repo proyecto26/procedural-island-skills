@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 /** Takes Playwright from where PLAYWRIGHT_FROM says, from the folder one is in, or from a port that has it. */
 function playwright() {
-  const ports = ['pixijs', 'babylonjs'].map((port) => `${import.meta.dirname}/../../${port}/package.json`);
+  const ports = ['pixijs', 'babylonjs', 'playcanvas'].map((port) => `${import.meta.dirname}/../../${port}/package.json`);
   for (const from of [process.env.PLAYWRIGHT_FROM, `${process.cwd()}/package.json`, ...ports].filter(Boolean)) try { return createRequire(from)('playwright-core'); } catch { /* not there */ }
   throw new Error('Run `npm install` in the folder of a port first.');
 }
