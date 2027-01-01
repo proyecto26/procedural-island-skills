@@ -27,7 +27,10 @@ export async function createIslands(scene, { recipe = 'village', seed = 26, qual
   /** Draws until all shaders are made, which Babylon.js does while the browser stays free. */
   async function settle() {
     const late = performance.now() + 120000;
-    do { islands.update(0, { everything: true }); engine.beginFrame(); scene.render(); engine.endFrame(); await new Promise((r) => setTimeout(r, 16)); here(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); } while (!island.isReady());
+    const draw = () => { islands.update(0, { everything: true }); engine.beginFrame(); scene.render(); engine.endFrame(); };
+    do { draw(); await new Promise((r) => setTimeout(r, 16)); here(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); } while (!island.isReady());
+    // The first whole picture is when the graphics card puts its programs together, which takes seconds. The game would stand still meanwhile.
+    draw(); await engine._device?.queue.onSubmittedWorkDone(); here();
   }
   async function grow(name, number) {
     here(); walker?.leave(); const old = view; world = generateWorld(name, parseSeed(number, 26)); view = buildWorld(world, { atmosphere }); view.wind = blowing; island.show(world, view); island.sweep(); old?.dispose();

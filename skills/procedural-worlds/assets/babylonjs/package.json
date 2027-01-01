@@ -4,9 +4,14 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs"
+  },
   "devDependencies": {
     "@babylonjs/core": "9.40.0",
     "esbuild": "^0.25.0",
+    "playwright-core": "1.52.0",
     "three": "0.188.0"
   }
 }
