@@ -118,7 +118,9 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
 /** The plugin. `values` gives each number that the surface reads, by its name, and `pictures` its textures. */
 export class IslandSurface extends MaterialPluginBase {
   constructor(material, program, values, pictures, seen) {
-    super(material, 'IslandSurface', 210, { ISLANDSURFACE: 0 }, false); this.registerForExtraEvents = true; Object.assign(this, { program, values, pictures, seen }); this.doNotSerialize = true;
+    super(material, 'IslandSurface', 210, { ISLANDSURFACE: 0 }, false); const wgsl = material.shaderLanguage === ShaderLanguage.WGSL;
+    // WebGPU keeps what is bound for every draw, so the shared block is bound once. In WebGL 2 its place is also that of other blocks, so it is bound each time.
+    this.registerForExtraEvents = !wgsl; this._bindsMaterialValuesOnly = wgsl; Object.assign(this, { program, values, pictures, seen }); this.doNotSerialize = true;
     this._pluginManager._addPlugin(this); this._enable(true);
   }
   getClassName() { return 'IslandSurface'; }
@@ -129,12 +131,14 @@ export class IslandSurface extends MaterialPluginBase {
   getUniforms() { const own = this.program.uniforms.map(({ name, type }) => `uniform ${type} ${name};`).join('\n'); return { ubo: this.program.uniforms, vertex: own, fragment: own }; }
   getSamplers(list) { list.push(...this.program.pictures.map((n) => `island${n}`), ...(this.program.wet ? ['islandBehind'] : []), ...(this.program.sunny ? ['seenSun'] : [])); }
   getUniformBuffersNames(list) { if (this.program.moment) list.push(BLOCK); }
-  hardBindForSubMesh(ubo, scene, engine, subMesh) { if (!this.program.moment) return; const { moment } = this.seen; moment.write(); moment.block.bindToEffect(subMesh.effect, BLOCK); moment.block.bindUniformBuffer(); }
   getAttributes(list) { list.push(...this.program.attributes); }
   getActiveTextures(list) { list.push(...Object.values(this.pictures)); }
   hasTexture(texture) { return Object.values(this.pictures).includes(texture); }
   isReadyForSubMesh() { return Object.values(this.pictures).every((t) => t.isReadyOrNotBlocking()); }
+  bindMoment(effect) { if (!this.program.moment) return; const { block } = this.seen.moment; block.bindToEffect(effect, BLOCK); block.bindUniformBuffer(); }
+  hardBindForSubMesh(ubo, scene, engine, subMesh) { this.bindMoment(subMesh.effect); }
   bindForSubMesh(ubo, scene, engine, subMesh) {
+    this.bindMoment(subMesh.effect);
     for (const { name, size } of this.program.uniforms) {
       const v = this.values[name]();
       if (size === 1) ubo.updateFloat(name, v); else if (size === 3) ubo.updateFloat3(name, v.x ?? v.r, v.y ?? v.g, v.z ?? v.b); else if (size === 2) ubo.updateFloat2(name, v.x, v.y); else if (size === 4) ubo.updateFloat4(name, v.x ?? v[0], v.y ?? v[1], v.z ?? v[2], v.w ?? v[3]); else ubo.updateMatrices(name, v.elements);
