@@ -10,7 +10,7 @@ import { createFinish } from '@ports/finish.js';
 import { createKeeper } from '@ports/keep.js';
 import { fillWater, GRASS, watersOf } from '@ports/objects.js';
 import { createSight } from '@ports/sight.js';
-import { createDaylight, createSun } from './daylight.js';
+import { createDaylight, createSun, renewShadows } from './daylight.js';
 import { createFrame } from './frame.js';
 import { createMaterials } from './materials.js';
 import { createShapes } from './shapes.js';
@@ -30,6 +30,8 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
   const { graphicsDevice: device, scene } = app, Q = QUALITY[quality], samples = Q.samples || 1, camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   if (device.isWebGPU) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
   for (const name of ['camera', 'light']) if (!app.systems[name]) throw new Error(`The app needs the component system of PlayCanvas for each ${name}.`);
+  // Last of all, when the camera and the lights of the island are gone.
+  keep({ dispose: () => renewShadows(app) });
   const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), viewer = keep(new Entity('island camera', app));
   viewer.addComponent('camera', { clearColor: new Color(0, 0, 0, 1), aspectRatioMode: ASPECT_MANUAL, frustumCulling: true }); app.root.addChild(viewer); const eye = viewer.camera;
   const textures = keep(createTextures(device)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = createSun(app, atmosphere, Boolean(Q.mist), Q.shadow, keep);
@@ -57,7 +59,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     view.root.traverse((o) => { const thing = maker.of(o, enter); if (thing) things.push(thing); });
     if (view.whale) things.push(maker.spray(view.whale.spray)); for (const o of watersOf(water)) things.push(maker.water(o, view));
     throwers = [...things.filter((thing) => thing.dark), ...maker.shared.values()]; for (const thing of things) enter(thing);
-    // The map of the whole island is seldom taken again, so it only has what stays where it is: not the whale, and nothing of the game.
+    // The map of the whole island is seldom taken again, so it only has what stays where it is: not the whale, and nothing of the game. Doors are in it as they were when it was taken.
     lists.island.addShadowCasters(throwers.map(({ dark }) => dark)); lists.whole.addShadowCasters([start, ...throwers.filter((thing) => !thing.moves).map(({ dark }) => dark)]);
     stats.copies = things.reduce((n, { o }) => n + (o.isInstancedMesh ? o.instanceMatrix.count : 0), 0); stats.meshes = things.length; settled = false; return stats;
   }
@@ -112,7 +114,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
       // after the first `update`, when nothing can be missing any more. With WebGPU it ignores this.
       // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there. The light from around is
       // already drawn here.
-      await heeded(() => { update(); scene.clusteredLightingEnabled = false; app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); }); await ready(); await heeded(draw);
+      await heeded(() => { update(); if (!device.isWebGPU && scene.clusteredLightingEnabled) { scene.clusteredLightingEnabled = false; renewShadows(app); } app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); }); await ready(); await heeded(draw);
       for (let whole = 0; whole < 2;) { draw(); await rest(); whole = await ready() ? whole + 1 : 0; }
       const broken = [daylight.shader, ...frame.passes.map((pass) => pass.made?.shader), ...materials.shaders()].find((shader) => shader?.failed); refuse(broken?.name); settled = true; stale = true; calm();
       // The game would stand still while the graphics card is busy with the first one.

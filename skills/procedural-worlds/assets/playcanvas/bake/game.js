@@ -6,11 +6,13 @@ const params = new URLSearchParams(location.search), log = (...a) => { (window.L
 const canvas = Object.assign(document.createElement('canvas'), { id: 'playcanvas' }); document.body.append(canvas);
 const device = await createGraphicsDevice(canvas, { deviceTypes: [params.get('api') === 'webgl' ? 'webgl2' : 'webgpu'], antialias: false }), app = new AppBase(canvas);
 app.init(Object.assign(new AppOptions(), { graphicsDevice: device, componentSystems: [CameraComponentSystem, LightComponentSystem, RenderComponentSystem] })); app.setCanvasFillMode(FILLMODE_FILL_WINDOW); app.setCanvasResolution(RESOLUTION_AUTO);
+// A lamp with shadows that the game has drawn before there is an island.
+let lamp = null; if (params.has('lamp')) { const eye = new Entity('eye'); eye.addComponent('camera'); lamp = new Entity('lamp'); lamp.addComponent('light', { type: 'omni', castShadows: true, range: 20 }); app.root.addChild(eye); app.root.addChild(lamp); for (let i = 0; i < 3; i++) app.render(); eye.destroy(); }
 const from = performance.now(), islands = await createIslands(app, { recipe: params.get('world') ?? 'village', seed: params.get('seed') ?? 26, quality: params.get('quality') ?? 'high', hour: Number(params.get('hour') ?? 15.5) }); log('ready after', Math.round(performance.now() - from), 'ms');
 // A box and a ball of the game, before the first house.
 const house = islands.world.buildings[0], a = house.angle + 0.5, at = (d, side) => { const x = house.x + Math.sin(a) * d + Math.cos(a) * side, z = house.z + Math.cos(a) * d - Math.sin(a) * side; return [x, islands.heightAt(x, z) + 0.6, z]; };
 const thing = (type, place, colour) => { const entity = new Entity(type), material = Object.assign(new StandardMaterial(), { diffuse: new Color(...colour), useMetalness: true, metalness: 0, gloss: 0.5 }); material.update(); entity.addComponent('render', { type, material }); entity.setLocalScale(1.2, 1.2, 1.2); entity.setPosition(...place); app.root.addChild(entity); return entity; };
 const box = thing('box', at(9, -1.2), [0.91, 0.25, 0.19]), ball = thing('sphere', at(9, 1.2), [0.35, 0.58, 0.95]);
 const [x, y, z] = at(15, 0); islands.look({ x, y: y + 2.4, z }, { x: house.x, y: house.y + 2, z: house.z });
-Object.assign(window, { islands, app, device, box, ball, createIslands, Texture });
+Object.assign(window, { islands, app, device, box, ball, lamp, createIslands, Entity, Texture });
 if (params.has('still')) app.autoRender = false; else app.on('update', (passed) => { box.rotate(0, passed * 57, 0); islands.update(Math.min(passed, 0.1)); }); app.start(); addEventListener('resize', () => app.resizeCanvas()); window.DONE = true;

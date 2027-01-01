@@ -1,7 +1,7 @@
 // The light of the day in PlayCanvas: the sun with its shadows, and the light from all around.
 import * as THREE from 'three/webgpu';
 import { property, vec4 } from 'three/tsl';
-import { BoundingBox, Color, Entity, math, SHADOW_PCF3_32F, SHADOWUPDATE_NONE, SHADOWUPDATE_REALTIME, Vec3 } from 'playcanvas';
+import { BoundingBox, Color, Entity, math, SHADOW_PCF3_32F, SHADOWUPDATE_NONE, SHADOWUPDATE_REALTIME, SHADOWUPDATE_THISFRAME, Vec3 } from 'playcanvas';
 import { createSurroundings } from '@engine/render/sky.js';
 import { details } from '@engine/render/detail.js';
 import { apart, createAround, LONG, REST } from '@ports/around.js';
@@ -11,6 +11,11 @@ import { createCube } from './cube.js';
 function lightOf(app, name, shadowResolution, keep) {
   const entity = keep(new Entity(name, app)); entity.addComponent('light', { type: 'directional', castShadows: true, shadowType: SHADOW_PCF3_32F, shadowResolution, shadowDistance: 1e6, shadowBias: 0, normalOffsetBias: 0.04, numCascades: 1 });
   app.root.addChild(entity); return Object.assign(entity, { box: new BoundingBox() });
+}
+
+/** Has the lights of an app take their shadows anew: PlayCanvas keeps for each what it had for cameras that are gone, and for lights in clusters. */
+export function renewShadows(app) {
+  for (const light of app.root.findComponents('light')) if (light.castShadows) { light.castShadows = false; light.castShadows = true; if (light.shadowUpdateMode === SHADOWUPDATE_NONE) light.shadowUpdateMode = SHADOWUPDATE_THISFRAME; }
 }
 
 /** One shadow map follows what is looked at. With `whole` another holds the whole island, for the shafts of light in the haze and for the sea; its light shines on nothing. `keep` takes what has to go again. */

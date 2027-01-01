@@ -49,6 +49,9 @@ const ENGINES = {
         // The numbers that a game shares with its own shaders stay as they are, whatever they are called.
         const names = [...new Set(Object.values(good).flatMap((it) => Object.keys(it?.fields ?? {})).flatMap((n) => [n, `${n}_0`]))]; for (const n of names) device.scope.resolve(n).setValue(12345);
         const town = await start(good, 'town'); out.wind = device.scope.resolve('islandWind').getValue(); town.update(0.02); app.render(); town.dispose(); out.taken = names.filter((n) => device.scope.resolve(n).getValue() !== 12345); out.names = names.length;
+        // A light of the game does not go on holding the cameras of islands that are gone.
+        const lamp = new window.Entity('lamp'); lamp.addComponent('light', { type: 'directional', castShadows: true }); app.root.addChild(lamp);
+        for (let i = 0; i < 3; i++) { const made = await start(good); made.update(0.02); app.render(); made.dispose(); } out.cameras = lamp.light.light._renderData.length; lamp.destroy(); left('lamp');
         // The light from around is made again when the hour jumps, and then there is nothing left to make up for.
         const one = await start(good); one.hour = 22; one.update(0.02); app.render(); out.even = [...device.scope.resolve('islandAround').getValue()].map((n) => n.toFixed(3)).join(); one.dispose(); return out;
       },
@@ -96,6 +99,11 @@ await Promise.all(apis.map(async (api) => {
   is(`it draws with ${got.api}`, got.api === api); is('several islands', got.many === 'village,alpine,alpine,alpine'); is('the things of the game', got.stays && got.box); for (const left of got.left) is(left, false);
   for (const [name, said] of Object.entries(got.failed)) is(`${name} did not fail`, said !== 'made'); is('an old file', /another version/.test(got.failed.old)); is('a failing picture', got.failed['a picture'] === 'of the game');
   is('another in its place', /brick.*,alpine$/.test(got.replaced) && got.between === 'true,true,'); is('gone meanwhile', /disposed of/.test(got.gone)); is('once more', got.again === 'alpine'); is(`grows by ${got.grows}`, got.grows.every((n) => n <= 0));
-  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); for (const said of got.refused) is(said, /refused a shader/.test(said)); is(`told ${got.first}`, /No recipe/.test(got.first)); is('lights in clusters', got.clusters); is(`told ${got.nothing}`, got.nothing === null); is(`takes ${got.taken}`, got.names > 50 && !got.taken.length); is(`wind ${got.wind}`, got.wind === 1); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
+  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); for (const said of got.refused) is(said, /refused a shader/.test(said)); is(`told ${got.first}`, /No recipe/.test(got.first)); is('lights in clusters', got.clusters); is(`a light holds ${got.cameras}`, got.cameras === 0); is(`told ${got.nothing}`, got.nothing === null); is(`takes ${got.taken}`, got.names > 50 && !got.taken.length); is(`wind ${got.wind}`, got.wind === 1); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
+  if (engine !== 'playcanvas') return;
+  // With WebGL 2 the lights leave their clusters for an island, and one that was drawn before needs a shadow map of its own, with six sides.
+  await page.goto(`http://localhost:${port}/game.html?still=1&api=${api}&quality=low&lamp=1`); await page.waitForFunction(() => window.DONE, null, { timeout: 60000 }).catch(() => is('is not ready with a lamp', false));
+  const sides = await page.evaluate(() => { const { app, islands, lamp, box } = window; lamp.setPosition(box.getPosition().x, box.getPosition().y + 2, box.getPosition().z); for (let i = 0; i < 3; i++) { islands.update(0.02); app.render(); } return lamp.light.light.shadowMap.renderTargets.length; });
+  is(`a lamp has ${sides} sides`, api === 'webgpu' || sides === 6);
 }));
 for (const w of new Set(wrong)) console.log('WRONG', w); await browser.close(); process.exit(wrong.length ? 1 : 0);

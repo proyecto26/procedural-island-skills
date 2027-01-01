@@ -96,7 +96,7 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
     // What is near first, so that little is painted that something else then hides; the sky last.
     island.meshes = [...others, ...dry.sort((a, b) => (a.far ?? 0) - (b.far ?? 0)).map((thing) => thing.mesh), dome]; wet.meshes = seenNow.filter((thing) => thing.wet).map((thing) => thing.mesh);
     const mine = throwers.filter((thing) => thing.shades), theirs = others.filter((m) => m.metadata?.castsShadow !== false), darkOf = (thing) => thing.dark ?? thing.mesh; shadows.meshes = [...theirs, ...mine.map(darkOf)];
-    // Only what stays where it is, as this one is seldom taken again: not the whale, and nothing of the game.
+    // Only what stays where it is, as this one is seldom taken again: not the whale, and nothing of the game. Doors are in it as they were when it was taken.
     if (takes) whole.meshes = mine.filter((thing) => !thing.moves).map(darkOf);
   }
 
