@@ -61,12 +61,14 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
     used.pictures.add(map); if (pictures.has(map)) return pictures.get(map);
     const { width: w, height: h, data } = map.image, half = data instanceof Uint16Array, srgb = map.colorSpace === THREE.SRGBColorSpace, levels = map.mipmaps?.length > 1 ? map.mipmaps : null, type = half ? HALF : 0;
     const made = new RawTexture(levels ? null : data, w, h, RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE, type, 0, srgb, false, levels ? levels.length : undefined);
-    if (levels) levels.forEach((l, i) => made.updateMipLevel(l.data, i)); made.name = map.name || 'island'; made.gammaSpace = false; made.hasAlpha = Boolean(levels);
+    // With WebGL `updateMipLevel` writes every level at the size of the first, and the browser turns it down.
+    if (levels) levels.forEach((l, i) => (wgsl || !i ? made.updateMipLevel(l.data, i) : engine._uploadArrayBufferViewToTexture(made.getInternalTexture(), l.data, 0, i))); made.name = map.name || 'island'; made.gammaSpace = false; made.hasAlpha = Boolean(levels);
     made.wrapU = made.wrapV = map.wrapS === THREE.RepeatWrapping ? Texture.WRAP_ADDRESSMODE : Texture.CLAMP_ADDRESSMODE; made.anisotropicFilteringLevel = levels ? map.anisotropy : 8; pictures.set(map, made); return made;
   }
 
   // Lights: one shadow map follows what is looked at. The other holds the whole island, for the shafts of light in the haze and for the sea; its light gives none.
-  const lightOf = (name) => { const l = new DirectionalLight(name, new Vector3(0, -1, 0), scene); l.autoUpdateExtends = false; l.autoCalcShadowZBounds = false; return l; };
+  // Babylon.js adds a tenth on every side of the box that it takes the shadows of, unless it is told not to.
+  const lightOf = (name) => { const l = new DirectionalLight(name, new Vector3(0, -1, 0), scene); l.autoUpdateExtends = false; l.shadowOrthoScale = 0; l.autoCalcShadowZBounds = false; return l; };
   const sun = lightOf('sun'), wide = Q.mist ? lightOf('wide') : null; sun.renderPriority = 1000; if (wide) { wide.intensity = 0; wide.includedOnlyMeshes = []; wide.excludeWithLayerMask = 0xffffffff; wide.setEnabled(true); }
   const box = (l, { x, y, z }, side, near, far, back) => { const { sunDirection: d } = atmosphere; l.direction.set(-d.x, -d.y, -d.z); l.position.set(x + d.x * back, y + d.y * back, z + d.z * back); l.orthoLeft = -side; l.orthoRight = side; l.orthoTop = side; l.orthoBottom = -side; l.shadowMinZ = near; l.shadowMaxZ = far; };
 
@@ -87,12 +89,14 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
   const target = (name, format, type) => textures.createRenderTargetTexture(name, { size: { width: 100, height: 100 }, sizeIsPercentage: true, options: { createMipMaps: false, samples, types: [type], formats: [format], useSRGBBuffers: [false], labels: [name] } });
   const shadowOf = (name, light, list, size) => { const t = new FrameGraphShadowGeneratorTask(name, graph); t.light = light; t.camera = eye; t.objectList = list; t.mapSize = size; t.bias = 0; t.normalBias = 0; t.filteringQuality = 1; graph.addTask(t); return t; };
   const near = shadowOf('sun shadows', sun, shown.shade, Q.shadow), all = wide && shadowOf('island shadows', wide, shown.wide, 2048);
+  // A task switches off every light of the scene whose shadows it does not draw, and Babylon.js then looks at all materials again, in each picture. This light shines on nothing: it only says where the sun looks from.
+  if (wide) scene.removeLight(wide);
   const color = target('light', RGBA, HALF), depth = target('depth', Constants.TEXTUREFORMAT_DEPTH32_FLOAT, 1);
   const clear = new FrameGraphClearTextureTask('clear', graph); Object.assign(clear, { targetTexture: color, depthTexture: depth, clearColor: true, clearDepth: true, color: new Color4(0, 0, 0, 1) }); graph.addTask(clear);
   const things3d = new FrameGraphObjectRendererTask('island', graph, scene); Object.assign(things3d, { targetTexture: clear.outputTexture, depthTexture: clear.outputDepthTexture, objectList: shown.picture, camera: eye, shadowGenerators: [near], disableImageProcessing: true, isMainObjectRenderer: true, resolveMSAADepth: samples > 1 }); graph.addTask(things3d);
   // Water is drawn over the island, which it bends and mirrors, and everything that follows sees both.
   const behind = new IslandTask(graph, 'behind', behindOf(wgsl, eyes.projection), { Color: things3d.outputTexture, Depth: things3d.outputDepthTexture }); graph.addTask(behind);
-  const sea = new FrameGraphObjectRendererTask('water', graph, scene); Object.assign(sea, { targetTexture: things3d.outputTexture, depthTexture: things3d.outputDepthTexture, objectList: shown.water, camera: eye, disableShadows: true, disableImageProcessing: true, resolveMSAADepth: samples > 1, dependencies: new Set([behind.outputTexture]) }); graph.addTask(sea);
+  const sea = new FrameGraphObjectRendererTask('water', graph, scene); Object.assign(sea, { targetTexture: things3d.outputTexture, depthTexture: things3d.outputDepthTexture, objectList: shown.water, camera: eye, shadowGenerators: [near], disableImageProcessing: true, resolveMSAADepth: samples > 1, dependencies: new Set([behind.outputTexture]) }); graph.addTask(sea);
   const { outputTexture: Color, outputDepthTexture: Depth } = sea, add = (name, code, reads, options) => { const t = new IslandTask(graph, name, CODE[code], reads, options); graph.addTask(t); return t.outputTexture; }, halfSize = { part: 50 };
   const Detail = () => texture(details().detail), Sun = () => ({ map: all.shadowGenerator.getShadowMapForRendering(), sees: all.shadowGenerator.getTransformMatrix() });
   // The engine hands over light, and the canvas wants it as screens have it.
@@ -119,7 +123,7 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
     if (leaf) Object.assign(m, { albedoTexture: texture(source.map), transparencyMode: PBRMaterial.PBRMATERIAL_ALPHATEST, useAlphaFromAlbedoTexture: true, alphaCutOff: 0.42 }); else m.transparencyMode = blend ? PBRMaterial.PBRMATERIAL_ALPHABLEND : PBRMaterial.PBRMATERIAL_OPAQUE;
     if (blend) { m.alphaMode = blend; m.forceDepthWrite = wet; }
     const through = leaf || Boolean(source.light?.()?.through), program = programOf(id, wgsl, it, unlit ? null : shade(source.room ? 'room' : source.key === 'whale' ? 'whale' : through ? 'through' : 'plain'), { tint: copies, leaf, unlit, blend: Boolean(blend), wet, sunny, far: source.key === 'sky', shine: Boolean(source.emissiveNode), coded: Boolean(source.look), mark: leaf ? 'alpha' : String(source.key).startsWith('cover') ? '0.5' : source.room ? '2.0 - step(0.5, ROOMOUT)' : '1.0' });
-    const values = { ...VALUES }; for (const [n, { node: from, i, get }] of Object.entries(it?.fields ?? {})) values[n] = get ?? (() => (i === undefined ? from.value : (from.array ?? from.value)[i]));
+    m.checkReadyOnlyOnce = true; const values = { ...VALUES }; for (const [n, { node: from, i, get }] of Object.entries(it?.fields ?? {})) values[n] = get ?? (() => (i === undefined ? from.value : (from.array ?? from.value)[i]));
     if (source.room) Object.assign(values, shade.room(source.room));
     const maps = Object.fromEntries(program.pictures.map((n) => [n, texture(it?.maps?.[n] ?? details()[n.toLowerCase()])]));
     const made = { material: m, plugin: new IslandSurface(m, program, values, maps, seen3d), leaf }; surfaces.set(source, made); return made;
@@ -129,13 +133,13 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
   // As in three.js, solid things throw it with their far sides, so that they do not darken themselves.
   const casters = new Map();
   function casterOf(source, geometry, copies = false) {
-    const sheet = source.side !== THREE.FrontSide, leaf = source.key === 'leaves', edge = String(source.key).startsWith('surface:') && geometry.attributes.bevel ? bevelOf(source.name) : 0, bare = !source.shape && !source.positionNode && !edge, id = edge || bare ? '' : idOf(source, geometry, copies), key = edge ? `${sheet}:${edge}` : bare ? `${sheet}` : source; if (casters.has(key)) return casters.get(key);
-    const m = new PBRMaterial(`island shadow ${edge || id}`, scene); Object.assign(m, { unlit: true, backFaceCulling: !sheet, cullBackFaces: false, sideOrientation: PBRMaterial.CounterClockWiseSideOrientation });
+    const sheet = source.side !== THREE.FrontSide, leaf = source.key === 'leaves', edge = String(source.key).startsWith('surface:') && geometry.attributes.bevel ? bevelOf(source.name) : 0, bare = !source.shape && !source.positionNode && !edge, id = edge || bare ? '' : idOf(source, geometry, copies), key = edge ? `${sheet}:${copies || edge}` : bare ? `${sheet}` : source; if (casters.has(key)) return casters.get(key);
+    const m = new PBRMaterial(`island shadow ${key === source ? id : key}`, scene); Object.assign(m, { unlit: true, backFaceCulling: !sheet, cullBackFaces: false, sideOrientation: PBRMaterial.CounterClockWiseSideOrientation });
     if (leaf) Object.assign(m, { albedoTexture: texture(source.map), transparencyMode: PBRMaterial.PBRMATERIAL_ALPHATEST, useAlphaFromAlbedoTexture: true, alphaCutOff: 0.42 });
     // The sum for an edge is the one of `shapeOf` in surfaces.js.
-    const vec = wgsl ? 'vec3f' : 'vec3', it = edge ? { fragment: '', attributes: { aBevel: 'float32x4' }, vertex: `${wgsl ? 'let' : vec} size = ${vec}(length(finalWorld[0].xyz), length(finalWorld[1].xyz), length(finalWorld[2].xyz)); position = ${wgsl ? 'vec4f' : 'vec4'}(position.xyz - ${wgsl ? 'vertexInputs.' : ''}aBevel.xyz * min(${vec}(${edge}), size * 0.3) / size, 1.0);` } : bare ? null : coder.surface(id, source, geometry, { live: LIVE, copies }, source.userData?.values);
+    const vec = wgsl ? 'vec3f' : 'vec3', it = edge ? { fragment: '', attributes: { aBevel: 'float32x4' }, vertex: `${wgsl ? 'let' : vec} size = ${vec}(length(finalWorld[0].xyz), length(finalWorld[1].xyz), length(finalWorld[2].xyz)); position = ${wgsl ? 'vec4f' : 'vec4'}(position.xyz - ${wgsl ? 'vertexInputs.' : ''}aBevel.xyz * min(${vec}(${copies ? `${wgsl ? 'vertexInputs.' : ''}aTint.x` : edge}), size * 0.3) / size, 1.0);` } : bare ? null : coder.surface(id, source, geometry, { live: LIVE, copies }, source.userData?.values);
     if (it?.vertex) {
-      const program = programOf(`shadow ${edge || id}`, wgsl, it, null, { tint: !edge && copies, unlit: true, dark: true }), values = { ...VALUES }; for (const [n, { node: from, i, get }] of Object.entries(it.fields ?? {})) values[n] = get ?? (() => (i === undefined ? from.value : (from.array ?? from.value)[i]));
+      const program = programOf(`shadow ${edge ? copies || edge : id}`, wgsl, it, null, { tint: copies, unlit: true, dark: true }), values = { ...VALUES }; for (const [n, { node: from, i, get }] of Object.entries(it.fields ?? {})) values[n] = get ?? (() => (i === undefined ? from.value : (from.array ?? from.value)[i]));
       new IslandSurface(m, program, values, Object.fromEntries(program.pictures.map((n) => [n, texture(it.maps?.[n] ?? details()[n.toLowerCase()])])), seen3d); m.shadowDepthWrapper = new ShadowDepthWrapper(m, scene, { standalone: true });
     }
     casters.set(key, m); return m;
@@ -153,16 +157,17 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
   /** A mesh of Babylon.js with a shape of the engine, which it does not own. */
   function bare(name, shape, material, [from, count]) {
     const mesh = new Mesh(name, scene), geometry = new Geometry(`${name} ${++counted}`, scene); for (const [kind, { buffer, size }] of Object.entries(shape.buffers)) geometry.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, { updatable: false, stride: size, size, type: VertexBuffer.FLOAT }), shape.corners);
-    shape.index.references++; geometry.setIndexBuffer(shape.index, shape.corners, shape.count, true); mesh.doNotSyncBoundingInfo = true; mesh.alwaysSelectAsActiveMesh = true; mesh.isPickable = false; geometry.applyToMesh(mesh); mesh.releaseSubMeshes(); new SubMesh(0, 0, shape.corners, from, Math.min(count, shape.count - from), mesh, mesh, false); mesh.material = material; return mesh;
+    shape.index.references++; geometry.setIndexBuffer(shape.index, shape.corners, shape.count, true); mesh.doNotSyncBoundingInfo = true; mesh.alwaysSelectAsActiveMesh = true; mesh.isPickable = false; geometry.applyToMesh(mesh); mesh.releaseSubMeshes(); new SubMesh(0, 0, shape.corners, from, Math.min(count, shape.count - from), mesh, mesh, false); mesh.material = material; mesh.island = true; return mesh;
   }
 
   // The island: everything here belongs to one world and goes with it.
-  let world = null, view = null, things = []; const stats = { copies: 0, meshes: 0 };
+  let world = null, view = null, things = [], shades = new Map(); const stats = { copies: 0, meshes: 0 };
   const rangesOf = (o) => o.userData.ranges?.(camera) ?? { picture: [o.geometry.drawRange.start, o.geometry.drawRange.count] }, part = (mesh, [from, count], whole) => { const [s] = mesh.subMeshes; s.indexStart = from; s.indexCount = Math.min(count, whole - from); };
   /** Something of the engine in the picture, and once more, in a simpler shape, in the shadows if it throws one. */
   function thingOf(o) {
-    const copies = o.isInstancedMesh, made = materialOf(o.material, o.geometry, { copies }), shape = shapeOf(o.geometry), range = rangesOf(o), casts = o.castShadow || (copies && o.name.includes('|')), meshes = [bare(o.name || 'thing', shape, made.material, range.picture), ...(casts ? [bare(`${o.name} shadow`, shape, casterOf(o.material, o.geometry, copies), range.shadow ?? range.picture)] : [])], [mesh, dark] = meshes, place = Matrix.FromArray(o.matrixWorld.elements);
+    const copies = o.isInstancedMesh, whole = copies ? o : o.geometry; if (!whole.boundingSphere) whole.computeBoundingSphere(); const made = materialOf(o.material, o.geometry, { copies }), shape = shapeOf(o.geometry), range = rangesOf(o), casts = o.castShadow || (copies && o.name.includes('|')), shared = casts && copies && !o.userData.ranges && !o.material.positionNode && (String(o.material.key).startsWith('surface:') ? Boolean(o.geometry.attributes.bevel) : !o.material.shape), meshes = [bare(o.name || 'thing', shape, made.material, range.picture), ...(casts && !shared ? [bare(`${o.name} shadow`, shape, casterOf(o.material, o.geometry, copies), range.shadow ?? range.picture)] : [])], [mesh, dark] = meshes, place = Matrix.FromArray(o.matrixWorld.elements);
     for (const m of meshes) m.freezeWorldMatrix(place); mesh.receiveShadows = o.receiveShadow; if (made.leaf) covered(mesh);
+    if (shared) { const key = `${o.material.side !== THREE.FrontSide} ${Boolean(o.geometry.attributes.bevel)} ${numberOf(shape)} ${range.picture}`; if (!shades.has(key)) shades.set(key, shadeOf(key, shape, range.picture, o)); shades.get(key).members.push(o); }
     let version = copies ? o.instanceMatrix.version : 0, colors = o.instanceColor?.version ?? 0, last = range, tint = null; const size = copies ? o.instanceMatrix.count : 0, floor = o.geometry.attributes.floorY?.array;
     const paint = () => { const c = o.instanceColor?.array; for (let i = 0; i < size; i++) { tint[i * 4] = c ? c[i * 3] : 1; tint[i * 4 + 1] = c ? c[i * 3 + 1] : 1; tint[i * 4 + 2] = c ? c[i * 3 + 2] : 1; tint[i * 4 + 3] = floor?.[i] ?? 0; } };
     if (copies) { tint = new Float32Array(size * 4); paint(); for (const m of meshes) { m.thinInstanceSetBuffer('matrix', o.instanceMatrix.array, 16, false); m.thinInstanceSetBuffer('aTint', tint, 4, false); } }
@@ -174,6 +179,22 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
       }
       const now = rangesOf(o); if (!same(now.picture, last.picture)) part(mesh, now.picture, shape.count); if (dark && !same(now.shadow ?? now.picture, last.shadow ?? last.picture)) part(dark, now.shadow ?? now.picture, shape.count); last = now;
     }, dispose() { for (const m of meshes) m.dispose(true, false); } };
+  }
+  /**
+   * Walls, beams, tiles and stones of one shape throw their shadows together, whatever they look like: that halves what the sun has to draw. Each copy brings the width of its round edges
+   * in the place of its colour. Put together again whenever a door moves or a room comes into sight.
+   */
+  function shadeOf(key, shape, range, first) {
+    const mesh = bare(`shadow ${key}`, shape, casterOf(first.material, first.geometry, true), range), members = [], box = new THREE.Sphere(), one = new THREE.Sphere(), moved = new THREE.Matrix4(); let places = null, edges = null, state = '';
+    return { mesh, members, ball: box, sync(seen) {
+      const now = members.map((o) => (seen.has(o) && o.castShadow ? `${o.count}.${o.instanceMatrix.version}` : 0)).join(); if (now === state) return; state = now;
+      if (!places) { const size = members.reduce((n, o) => n + o.instanceMatrix.count, 0); places = new Float32Array(size * 16); edges = new Float32Array(size * 4); mesh.thinInstanceSetBuffer('matrix', places, 16, false); mesh.thinInstanceSetBuffer('aTint', edges, 4, false); }
+      let n = 0; box.makeEmpty(); for (const o of members) {
+        if (!seen.has(o) || !o.castShadow || !o.count) continue; const edge = o.geometry.attributes.bevel ? bevelOf(o.material.name) : 0; if (!o.boundingSphere) o.computeBoundingSphere(); box.union(one.copy(o.boundingSphere).applyMatrix4(o.matrixWorld));
+        for (let i = 0; i < o.count; i++, n++) { moved.fromArray(o.instanceMatrix.array, i * 16).premultiply(o.matrixWorld).toArray(places, n * 16); edges[n * 4] = edge; }
+      }
+      mesh.isVisible = this.on = n > 0; if (!n) return; mesh.thinInstanceCount = n; mesh.thinInstanceBufferUpdated('matrix'); mesh.thinInstanceBufferUpdated('aTint');
+    } };
   }
   /** The whale: a mesh with a skeleton of Babylon.js. Its bones have no parents, and the engine places each. */
   function whaleOf(o) {
@@ -201,18 +222,22 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
   }
   Object.assign(sky.mesh.material, { key: 'sky' }); const dome = bare('sky', shapeOf(sky.mesh.geometry), materialOf(sky.mesh.material, sky.mesh.geometry).material, [0, Infinity]); dome.scaling.setAll(400);
 
-  function empty() { for (const t of things) t.dispose(); things = []; }
+  function empty() { for (const t of things) t.dispose(); things = []; for (const { mesh } of shades.values()) mesh.dispose(true, false); shades = new Map(); }
   /** Shows a world from generateWorld and its objects from buildWorld, in the place of the last one, which the caller disposes of. */
+  let darkFirst = [];
   function show(next, nextView) {
     empty(); world = next; view = nextView; for (const set of Object.values(used)) set.clear();
     materialOf(sky.mesh.material, sky.mesh.geometry); shapeOf(sky.mesh.geometry); for (const map of Object.values(details())) texture(map);
     water.setGround({ texture: view.groundMap, size: world.field.size, seabed: -9, river: view.river, whale: view.whale }); water.setBehind(picture, Q.mirror, { open }); view.root.updateMatrixWorld(true);
     view.root.traverse((o) => { if (!o.isMesh || !o.material.isNodeMaterial) return; if (o.isSkinnedMesh) things.push(whaleOf(o)); else if (o.name === 'drift') things.push(petalsOf(o)); else if (o.geometry.isInstancedBufferGeometry) { if (o.geometry.instanceCount) things.push(manyOf(o)); } else things.push(thingOf(o)); });
     if (view.whale) things.push(manyOf(view.whale.spray, { wet: true })); for (const o of water.group.children) if (['sea', 'river'].includes(o.name) && o.visible) things.push(waterOf(o));
+    // By program, material and shape: what is the same as for the mesh before is not handed to the graphics card again.
+    const order = (m) => (m ? (m.material.pluginManager?.getPlugin('IslandSurface')?.program.number ?? 0) * 1e6 + m.material.uniqueId : 0); things.sort((a, b) => order(a.mesh) - order(b.mesh)); darkFirst = [...things.filter((t) => t.dark).map((t) => t.dark), ...[...shades.values()].map((s) => s.mesh)].sort((a, b) => order(a) - order(b));
     stats.copies = things.reduce((n, { o }) => n + (o.isInstancedMesh ? o.instanceMatrix.count : 0), 0); stats.meshes = things.length; stale = 3; settled = false; return stats;
   }
   const seenNow = new Set(), looked = new THREE.Vector3(); function mark(o, visible, everything) { const is = everything || (visible && o.visible); if (is) seenNow.add(o); for (const c of o.children) mark(c, is, everything); }
-  let litFor = null, stale = 3, settled = false; const takenFrom = new THREE.Vector3();
+  const UNCUT = globalThis.location?.search.includes('uncut'); const ORDER = !globalThis.location?.search.includes('unsorted'); const ours = { has: (m) => m === dome || m.island === true };
+  let litFor = null, stale = 3, settled = false; const takenFrom = new THREE.Vector3(), sight = new THREE.Frustum(), looking = new THREE.Matrix4(), ball = new THREE.Sphere(), away = new THREE.Vector3();
   // Asked of the tasks, and not with `scene.isReady()`: that asks for the programs of the shadows as the camera would want them, and the next picture makes them anew.
   const ready = () => cube.isReady() && graph.tasks.every((t) => t.isReady());
   const island = {
@@ -228,12 +253,21 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
       eyes.scale.value = camera.projectionMatrix.elements[5] / 2; const distance = p.distanceTo(aim); focus.value = distance; blur.value = walking ? 0 : Q.blur * THREE.MathUtils.clamp(1.4 - distance / 40, 0, 1); exposure.value += (EXPOSURE * (indoors ? 1.6 : 1) - exposure.value) * (1 - Math.exp(-passed * 3));
       box(sun, aim, reach, 20, 340, 160); if (wide) { const s = world.radius * 1.3; box(wide, { x: 0, y: 0, z: 0 }, s, 1, s * 3, s * 1.5); taken.value = 1; }
       burning.value = 0; if (atmosphere.night > 0.05) { const near = lampsInSight(view.lights, camera, Q.lamps); near.forEach((l, i) => lampList[i].fromArray(l)); burning.value = near.length; }
-      seenNow.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); for (const t of things) t.sync(seenNow.has(t.o));
+      seenNow.clear(); mark(view.root, true, everything); if (view.whale) mark(view.whale.spray, true, everything); const retaken = Boolean(all) && (takenFrom.dot(atmosphere.sunDirection) < 0.99995 || (!settled && !(settled = ready()))); if (retaken) { takenFrom.copy(atmosphere.sunDirection); stale = 3; } if (all) all.disabled = stale-- <= 0;
+      sight.setFromProjectionMatrix(looking.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const toSun = atmosphere.sunDirection, wholly = everything || (all && !all.disabled);
+      const lies = () => { if (UNCUT) return true; away.subVectors(ball.center, aim); const along = away.dot(toSun); return wholly || Math.sqrt(Math.max(away.lengthSq() - along * along, 0)) < reach * 1.4143 + ball.radius; };
+      for (const s of shades.values()) { s.sync(seenNow); if (s.on) { ball.copy(s.ball); s.mesh.isVisible = lies(); } }
+      for (const t of things) {
+        const { o } = t; t.sync(seenNow.has(o)); if (!t.mesh || everything) continue; const own = o.isInstancedMesh || o.isSkinnedMesh ? o : o.geometry; if (!o.frustumCulled || !own.boundingSphere) continue; ball.copy(own.boundingSphere).applyMatrix4(o.matrixWorld);
+        t.far = Math.max(0, ball.center.distanceTo(p) - ball.radius); if (t.mesh.isVisible) t.mesh.isVisible = sight.intersectsSphere(ball); if (t.dark?.isVisible) t.dark.isVisible = lies();
+      }
       // What the caller has put into the scene is drawn with the rest and throws shadows too.
-      const darks = new Set(things.map((t) => t.dark).filter(Boolean)), wet = new Set(things.filter((t) => t.wet).map((t) => t.mesh)), swims = new Set(things.filter((t) => t.moves).map((t) => t.dark)), ours = new Set([dome, ...things.flatMap((t) => t.meshes)]);
-      shown.picture.meshes = scene.meshes.filter((m) => !darks.has(m) && !wet.has(m)); shown.water.meshes = [...wet]; shown.shade.meshes = scene.meshes.filter((m) => darks.has(m) || !ours.has(m));
+      // Only what is seen goes into the lists: Babylon.js asks every mesh of a list several things, also those it then leaves out.
+      const others = scene.meshes.filter((m) => !ours.has(m)), { picture, water: wet, shade } = shown; picture.meshes = [...others]; wet.meshes = []; shade.meshes = [...others];
+      // What is near first, so that little is painted that something else then hides; the sky last.
+      for (const t of ORDER ? things.filter((t) => t.mesh?.isVisible).sort((a, b) => (a.far ?? 0) - (b.far ?? 0)) : things) { if (t.mesh?.isVisible) (t.wet ? wet : picture).meshes.push(t.mesh); } picture.meshes.push(dome); for (const dark of darkFirst) if (dark.isVisible) shade.meshes.push(dark);
       // The picture that the sun has of the whole island is only taken again when the sun has moved, and without what swims about.
-      if (all) { if (takenFrom.dot(atmosphere.sunDirection) < 0.99995 || (!settled && !(settled = ready()))) { takenFrom.copy(atmosphere.sunDirection); stale = 3; } all.disabled = stale-- <= 0; if (!all.disabled) shown.wide.meshes = shown.shade.meshes.filter((m) => !swims.has(m)); }
+      if (all && !all.disabled) { const swims = new Set(things.filter((t) => t.moves).map((t) => t.dark)); shown.wide.meshes = shade.meshes.filter((m) => !swims.has(m)); }
     },
     isReady: ready,
     dispose() { empty(); graph.dispose(); cube.dispose(); dome.dispose(true); for (const { material } of surfaces.values()) material.dispose(); for (const m of casters.values()) { m.shadowDepthWrapper?.dispose(); m.dispose(); } for (const s of shapes.values()) s.dispose(); for (const t of pictures.values()) t.dispose(); water.dispose(); sky.dispose(); },
