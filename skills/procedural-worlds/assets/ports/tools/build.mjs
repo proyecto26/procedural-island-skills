@@ -11,7 +11,7 @@ export function portOf({ here, own, called, peer, outside = [peer] }) {
   const find = (b) => b.onResolve({ filter: /^@(engine|ports|islands|pixijs)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) })), both = { bundle: true, format: 'esm', logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] };
   const one = { name: 'one', setup(b) { find(b); b.onResolve({ filter: /^three(\/|$)/ }, ({ path, pluginData }) => (pluginData ? undefined : b.resolve(path, { resolveDir: here, kind: 'import-statement', pluginData: true }))); } };
   // The shaders are those that bake.mjs writes for the port for PixiJS 3D.
-  const apis = ['webgpu', 'webgl'].map((api) => `code-${api}.json`), codes = (folder) => apis.map((file) => copyFile(`${pixi}/dist/${file}`, `${folder}/${file}`));
+  const apis = ['webgpu', 'webgl'].map((api) => `code-${api}.json`), codes = (from, folder) => apis.map((file) => copyFile(`${from}/${file}`, `${folder}/${file}`));
   return {
     both, build, find,
     /** The engine stays outside of the package, as the game brings it. */
@@ -21,11 +21,11 @@ export function portOf({ here, own, called, peer, outside = [peer] }) {
       const files = Object.keys(metafile.inputs), wrong = files.filter((n) => /three\.(webgpu|tsl|module)|three\/src/.test(n) || n.includes(`node_modules/${peer}/`)); if (wrong.length) throw new Error(`does not belong in the package: ${wrong}`);
       const [mine, three] = await Promise.all([`${here}/LICENSE`, `${here}/node_modules/three/LICENSE`].map((f) => readFile(f, 'utf8'))); await writeFile(`${to}/LICENSE`, `${mine.trim()}\n\n${'-'.repeat(60)}\n\nthree.js, of which ${file} has the shapes and the arithmetic:\n\n${three.trim()}\n`);
       await writeFile(`${to}/package.json`, `${JSON.stringify({ name: `procedural-islands-${own}`, version, private: true, license: 'MIT', type: 'module', exports: { '.': `./${file}`, ...Object.fromEntries(apis.map((f) => [`./${f}`, `./${f}`])) }, files: [file, ...apis], peerDependencies: { [peer]: devDependencies[peer] } }, null, 2)}\n`);
-      await Promise.all(codes(to)); console.log(`dist/${file}`, Object.values(metafile.outputs)[0].bytes, 'bytes from', files.length, 'files');
+      await Promise.all(codes(`${pixi}/dist`, to)); console.log(`dist/${file}`, Object.values(metafile.outputs)[0].bytes, 'bytes from', files.length, 'files');
     },
     async pages() {
       const dist = { name: 'dist', setup(b) { b.onResolve({ filter: /^@dist\// }, () => ({ path: `${to}/${own}.js` })); } }; await mkdir(out, { recursive: true });
-      await Promise.all([build({ ...both, entryPoints: [`${here}/bake/page.js`], outdir: out, splitting: true, plugins: [one] }), build({ ...both, entryPoints: [`${here}/bake/game.js`], outfile: `${out}/game.js`, plugins: [dist] }), ...['index', 'game'].map((n) => copyFile(`${here}/bake/${n}.html`, `${out}/${n}.html`)), ...codes(out)]);
+      await Promise.all([build({ ...both, entryPoints: [`${here}/bake/page.js`], outdir: out, splitting: true, plugins: [one] }), build({ ...both, entryPoints: [`${here}/bake/game.js`], outfile: `${out}/game.js`, plugins: [dist] }), ...['index', 'game'].map((n) => copyFile(`${here}/bake/${n}.html`, `${out}/${n}.html`)), ...codes(to, out)]);
     },
     /** For the public page: see tests/site/page.mjs. */
     async site() { return { both, build, plugins: [await soleOf(here, find)] }; },

@@ -106,8 +106,8 @@ await Promise.all(apis.map(async (api) => {
   // With WebGL 2 the lights leave their clusters for an island, and one that was drawn before needs a shadow map of its own, with six sides.
   for (const lamp of ['here', 'away']) {
     await page.goto(`http://localhost:${port}/game.html?still=1&api=${api}&quality=low&lamp=${lamp}`); await page.waitForFunction(() => window.DONE, null, { timeout: 60000 }).catch(() => is(`is not ready with a lamp ${lamp}`, false));
-    const sides = await page.evaluate(() => { const { app, islands, lamp, box } = window; app.root.addChild(lamp); lamp.setPosition(box.getPosition().x, box.getPosition().y + 2, box.getPosition().z); for (let i = 0; i < 3; i++) { islands.update(0.02); app.render(); } return new Set(lamp.light.light.shadowMap.renderTargets).size; });
-    is(`a lamp ${lamp} has ${sides} sides`, api === 'webgpu' || sides === 6);
+    const [sides, stays] = await page.evaluate(() => { const { app, islands, lamp, still, box } = window; app.root.addChild(lamp); lamp.setPosition(box.getPosition().x, box.getPosition().y + 2, box.getPosition().z); for (let i = 0; i < 3; i++) { islands.update(0.02); app.render(); } return [new Set(lamp.light.light.shadowMap.renderTargets).size, Boolean(still.was) && still.was === still.light.light.shadowMap && still.light.shadowUpdateMode === 0]; });
+    is(`a lamp ${lamp} has ${sides} sides`, api === 'webgpu' || sides === 6); is('a sun that stands still', stays);
   }
 }));
 for (const w of new Set(wrong)) console.log('WRONG', w); await browser.close(); process.exit(wrong.length ? 1 : 0);
