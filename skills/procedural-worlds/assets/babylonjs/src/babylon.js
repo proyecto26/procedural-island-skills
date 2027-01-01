@@ -24,14 +24,7 @@ export async function createIslands(scene, { recipe = 'village', seed = 26, qual
   const atmosphere = createAtmosphere(hour === undefined ? {} : { hour }), sizes = () => [engine.getRenderWidth(true), engine.getRenderHeight(true)], [width, height] = sizes(), island = await createIsland(scene, { coder: codesFrom(code), atmosphere, quality, width, height }), { camera } = island, target = camera.position.clone();
   let world = null, view = null, seconds = 0, walker = null, blowing = wind, latest = null, turn = Promise.resolve(), gone = false; const resized = engine.onResizeObservable.add(() => island.resize(...sizes()));
   const here = () => { if (gone) throw new Error('This island was disposed of.'); };
-  /** Draws until all shaders are made, which Babylon.js does while the browser stays free. */
-  async function settle() {
-    const late = performance.now() + 120000;
-    const draw = () => { islands.update(0, { everything: true }); engine.beginFrame(); scene.render(); engine.endFrame(); };
-    do { draw(); await new Promise((r) => setTimeout(r, 16)); here(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); } while (!island.isReady());
-    // The first whole picture is when the graphics card puts its programs together, which takes seconds. The game would stand still meanwhile.
-    draw(); await engine._device?.queue.onSubmittedWorkDone(); here();
-  }
+  const settle = () => island.settle(() => { islands.update(0, { everything: true }); engine.beginFrame(); scene.render(); engine.endFrame(); }, here);
   async function grow(name, number) {
     here(); walker?.leave(); const old = view; world = generateWorld(name, parseSeed(number, 26)); view = buildWorld(world, { atmosphere }); view.wind = blowing; island.show(world, view); island.sweep(); old?.dispose();
     const { center: c } = world; islands.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z }); await settle(); return world;

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "procedural-island-skills",
   "version": "0.3.0",
-  "description": "Generate detailed, repeatable 3D worlds and islands in three.js or PixiJS 3D from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
+  "description": "Generate detailed, repeatable 3D worlds and islands in three.js, PixiJS 3D or Babylon.js from a recipe and a seed: eroded mountains, rivers, bridges, sea, villages, houses, town buildings, towers, trees, grass and cinematic lighting, with no models or image files. Use when the user wants a procedural world, island, village, building or landscape for a browser game.",
   "author": {
     "name": "Proyecto 26",
     "url": "https://github.com/proyecto26"
@@ -13,6 +13,7 @@
   "keywords": [
     "threejs",
     "pixijs",
+    "babylonjs",
     "procedural-generation",
     "terrain",
     "island",

@@ -32,7 +32,7 @@ Then ask for what you need:
 
 > *"Put the village island into my PixiJS 3D game"*
 
-[**See it in the browser**](https://proyecto26.com/procedural-island-skills/). The buttons at the bottom switch between three.js and PixiJS on the same island.
+[**See it in the browser**](https://proyecto26.com/procedural-island-skills/). In Chrome on a computer the buttons at the top switch between three.js, PixiJS and Babylon.js on the same island.
 
 ## Try the engine
 

@@ -39,8 +39,8 @@ export async function createStage({ parent, camera, atmosphere, quality, prefer 
     show(world, view) { given = { world, view }; bring(); }, renew(world) { given = { world, view: given.view }; bring(); },
     async prepare() {
       await building; bring(); await fit();
-      const was = [...extras].map((mesh) => [mesh, mesh.isEnabled()]), late = performance.now() + 120000; for (const mesh of extras) mesh.setEnabled(true);
-      try { do { island.update(moment.seconds, { ...moment, passed: 0, everything: true }); draw(); await new Promise((r) => setTimeout(r, 16)); if (stopped) throw new Error('The graphics card stopped'); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes'); } while (!island.isReady()); } finally { for (const [mesh, on] of was) mesh.setEnabled(on); }
+      const was = [...extras].map((mesh) => [mesh, mesh.isEnabled()]), ends = () => { if (stopped) throw new Error('The graphics card stopped'); }; for (const mesh of extras) mesh.setEnabled(true);
+      try { await island.settle(() => { island.update(moment.seconds, { ...moment, passed: 0, everything: true }); draw(); }, ends); } finally { for (const [mesh, on] of was) mesh.setEnabled(on); }
       island.update(moment.seconds, { ...moment, passed: 0 }); draw(); await drawn._device?.queue.onSubmittedWorkDone(); last?.remove(); last = null;
     },
     /** While shaders are made everything stays as it is. `render` is not called then, so the island is only brought to the moment there. */

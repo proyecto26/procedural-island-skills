@@ -318,6 +318,15 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
       return settled3d;
     },
     isReady: ready,
+    /** Calls `draw` until all shaders are made and a whole picture is on the screen. `check` may throw to stop it. Babylon.js would have WebGPU put its programs together one after the other, at the first draw of each: the first visit then takes three times as long. */
+    async settle(draw, check = () => {}) {
+      const late = performance.now() + 120000, before = engine.asynchronousPipelineCreation, awaited = () => wgsl && engine._cacheRenderPipeline.numAwaitedPipelines > 0, rest = async () => { await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); };
+      if (wgsl) engine.asynchronousPipelineCreation = true;
+      // Nothing is drawn while programs are made, which would only slow them down. A mesh that had to wait is drawn again two pictures later.
+      try { for (let whole = 0; whole < (wgsl ? 3 : 1);) { draw(); await rest(); const waits = awaited(); while (awaited()) await rest(); whole = waits || !ready() ? 0 : whole + 1; } } finally { if (wgsl) engine.asynchronousPipelineCreation = before; }
+      // The game would stand still while the graphics card is busy with the first one.
+      draw(); await engine._device?.queue.onSubmittedWorkDone(); check();
+    },
     dispose() { gone = true; scene.onBeforeRenderObservable.remove(writes); for (const [o, one3d] of seenBy) o.remove(one3d); scene.getActiveMeshCandidates = usual; empty(); graph.dispose(); moment?.dispose(); wide?.dispose(); sun.dispose(); eye.dispose(); for (const t of [scene.environmentTexture?.irradianceTexture, scene.environmentTexture]) t?.dispose(); scene.environmentTexture = null; scene.frameGraph = null; cube.dispose(); dome.dispose(true); for (const { material } of surfaces.values()) material.dispose(); for (const m of casters.values()) { m.shadowDepthWrapper?.dispose(); m.dispose(); } for (const s of shapes.values()) s.dispose(); for (const t of pictures.values()) t.dispose(); water.dispose(); sky.dispose(); },
   };
   // Before there is a mesh: a material made without the light from around would be made again with it.

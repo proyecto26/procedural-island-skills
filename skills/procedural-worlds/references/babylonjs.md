@@ -50,7 +50,7 @@ engine.runRenderLoop(() => {
 
 `recipe` is `village`, `town`, `alpine` or `volcanic`, and `quality` is `low`, `medium` or `high`. For another quality, dispose of the island and create it again.
 
-The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black.
+The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black. They throw shadows on the island; a mesh with `metadata: { castsShadow: false }` does not.
 
 `assets/babylonjs/example` is a small game with five coins to pick up:
 
@@ -86,6 +86,7 @@ node play.mjs "api=webgpu" game                              # the package alone
 ## Limits
 
 - **Chrome on a Mac with an Apple M2 Max** is what it was made for and measured on. At high quality and 1920 x 1152 a picture takes 1.0 to 1.25 times as long as with three.js, 7 to 11 ms. In a small window the work for each thing weighs more: at 1200 x 720 it is 1.1 to 1.5 times. Windows, Edge, Firefox, Safari, phones and tablets were not tried.
+- On the first visit the browser has to compile the shaders: 11 s until an island stands there with WebGPU (three.js 8 s), 7 s with WebGL 2. From the second visit on it is 3 to 4.5 s.
 - Babylon.js tells the graphics card more for each thing it draws than three.js does. So keep your own meshes few and use instances.
 - One island for each page: time, wind and night are shared by all that is on it.
 - The island sets `scene.frameGraph` and `scene.environmentTexture`. Post-processes that a game attaches to a camera are not drawn.
