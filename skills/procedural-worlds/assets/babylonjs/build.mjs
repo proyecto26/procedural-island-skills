@@ -1,0 +1,6 @@
+// node build.mjs: makes out/page.js, which draws one moment of an island with three.js and with Babylon.js, side by side. The translated code comes from the port for PixiJS 3D.
+import { build } from 'esbuild'; import { copyFile, mkdir } from 'node:fs/promises'; import { resolve } from 'node:path';
+const here = import.meta.dirname, pixi = resolve(here, '../pixijs'), PLACES = { '@engine': resolve(here, '../engine/src'), '@islands': `${here}/src`, '@pixijs': pixi };
+const one = { name: 'one', setup(b) { b.onResolve({ filter: /^@(engine|islands|pixijs)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) })); b.onResolve({ filter: /^three(\/|$)/ }, ({ path, pluginData }) => (pluginData ? undefined : b.resolve(path, { resolveDir: here, kind: 'import-statement', pluginData: true }))); } };
+await mkdir(`${here}/out`, { recursive: true });
+await Promise.all([build({ bundle: true, format: 'esm', logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`], entryPoints: [`${here}/bake/page.js`], outdir: `${here}/out`, splitting: true, plugins: [one] }), copyFile(`${here}/bake/index.html`, `${here}/out/index.html`), ...['webgpu', 'webgl'].map((a) => copyFile(`${pixi}/dist/code-${a}.json`, `${here}/out/code-${a}.json`))]);
