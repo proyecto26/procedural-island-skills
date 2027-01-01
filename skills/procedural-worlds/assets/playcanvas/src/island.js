@@ -118,7 +118,7 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
       sort(target, reach, everything, everything || takes); list(takes);
     },
     /** Hands the shaders the numbers of this moment. It has to come after the matrices of the shadows are known, and before the first surface is drawn. */
-    refresh() { materials.refresh(); frame.refresh(); },
+    refresh() { materials.moment(); frame.refresh(); },
     /** Calls `draw` until all shaders are made and a whole picture is on the screen. `check` may throw to stop it. */
     async settle(draw, check = () => {}) {
       const late = performance.now() + 120000, rest = async () => { await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); };

@@ -134,21 +134,26 @@ litArgs_albedo = paint; litArgs_emission = islandShine; litArgs_worldNormal = tu
   return { chunks, front: `#include "litShaderCorePS"\n${wgsl ? 'fn evaluateFrontend()' : 'void evaluateFrontend()'} {\n${front}\n}\n`, pictures, leaf, lit, wet, sunny, uniforms: [...used].filter((n) => !(n in MOMENT)) };
 }
 
+/** A material that hands over its numbers as they are at the moment when it is about to be drawn: most of an island is out of sight. */
+class Surface extends LitMaterial {
+  numbers = [];
+  prepareForRender(device, scene) { this.hand(); super.prepareForRender(device, scene); }
+  hand() { for (const [name, value, to] of this.numbers) this.setParameter(name, plainOf(value(), to)); }
+}
 /**
  * A material without light. All LitMaterials share one set of options in PlayCanvas 2.25, and `noShadow`, which it sets for those without lights, is never taken back: every one that gets its
  * shader later would have no shadows. It leaves that alone where lights are clustered, so that is what this one says. Nothing else asks for it without light.
  */
-class Unlit extends LitMaterial {
+class Unlit extends Surface {
   getShaderVariant(params) { return super.getShaderVariant({ ...params, scene: Object.create(params.scene, { clusteredLightingEnabled: { value: true } }) }); }
 }
 /** A material of PlayCanvas with such a code in it. `values` gives each number that it reads, by its name. */
 export function surfaceOf(wgsl, name, program, values, pictures) {
-  const { chunks, front, lit, uniforms } = program, material = lit ? new LitMaterial() : new Unlit(), language = wgsl ? 'wgsl' : 'glsl';
+  const { chunks, front, lit, uniforms } = program, material = lit ? new Surface() : new Unlit(), language = wgsl ? 'wgsl' : 'glsl';
   Object.assign(material, { name, [wgsl ? 'shaderChunkWGSL' : 'shaderChunkGLSL']: front, usedUvs: [false], useLighting: lit, useSkybox: lit, hasSpecular: lit, hasMetalness: lit, useFog: false, useTonemap: false });
   for (const [n, code] of Object.entries(chunks)) material.shaderChunks[language].set(n, code);
   for (const [n, texture] of Object.entries(pictures)) material.setParameter(`island${n}`, texture);
   // LitMaterial leaves this one to whoever writes the front end.
   if (lit) material.setParameter('material_reflectivity', 1);
-  const held = uniforms.map((n) => [n, values[n], []]), refresh = () => { for (const [n, value, to] of held) material.setParameter(n, plainOf(value(), to)); };
-  refresh(); return { material, refresh };
+  material.numbers = uniforms.map((n) => [n, values[n], []]); material.hand(); return material;
 }

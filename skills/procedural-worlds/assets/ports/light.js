@@ -46,11 +46,12 @@ export function roomsOf(coder, wgsl, { held, nameOf = () => undefined }) {
     const name = text.match(/^(?:fn|float|vec[234]) (\w+)/)?.[1]; if (name && !functions.has(name)) functions.set(name, text);
   }
   const made = (name, { body }) => `${wgsl ? `fn room${name}(place: vec3<f32>, facing: vec3<f32>) -> vec4<f32>` : `vec4 room${name}(vec3 place, vec3 facing)`} {\n${inside(body, 'PLACE = place; FACING = facing;')}\nreturn RESULT;\n}`;
-  const four = (v) => (typeof v === 'number' ? v : [...v.toArray(), 0, 0].slice(0, Math.max(4, v.toArray().length)));
+  /** Gives what `live` holds, with a vector filled up to four numbers. It is asked in every picture, and so always uses the same list. */
+  const four = (live, to = [0, 0, 0, 0]) => () => { const v = live(); return typeof v === 'number' ? v : v.toArray(to); };
   return {
     header: `${globals.join('\n')}\n${word([...functions.values(), made('Day', parts.Day), made('Glow', parts.Glow)].join('\n'))}`,
     fill: fill.join(' '), fields: Object.fromEntries(Object.entries(fields).map(([n, { type }]) => [n, type])),
     /** The values of the room of a material, or those that all rooms share: the hour, the time, and how used the eyes are to the dark. */
-    of: (lit) => Object.fromEntries(Object.entries(fields).map(([n, { key, i, node }]) => [n, key ? () => four(i === undefined ? lit[key].value : lit[key].value[i]) : () => node.value])),
+    of: (lit) => Object.fromEntries(Object.entries(fields).map(([n, { key, i, node }]) => [n, key ? four(() => (i === undefined ? lit[key].value : lit[key].value[i])) : () => node.value])),
   };
 }

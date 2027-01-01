@@ -19,7 +19,7 @@ export const sharesShadow = ({ material, geometry, userData }) => !userData.rang
 
 /** `seen` tells what a surface sees: `camera`, `around` with the change of the light from around, and `sees`, the matrix of the shadow map in use. `whole` says whether there is one of the whole island. */
 export function createMaterials(device, { coder, textures, seen, whole, samples }) {
-  const wgsl = device.isWebGPU, shade = createShade(device, coder), free = ({ material }) => material.destroy();
+  const wgsl = device.isWebGPU, shade = createShade(device, coder), free = (material) => material.destroy();
   // What throws the shadow of one surface goes with it. The few that many share stay.
   const store = createStore(free), casters = createStore(free), common = createStore(free), programs = new Map(), programFor = (id, ...more) => { if (!programs.has(id)) programs.set(id, programOf(wgsl, ...more)); return programs.get(id); };
   const { camera, around } = seen, shared = (name) => [name, () => SHARED[name].value];
@@ -39,9 +39,9 @@ export function createMaterials(device, { coder, textures, seen, whole, samples 
     const id = given ?? (plain ? `plain|${copies}|${coloured}` : idOf(source, geometry, copies)), it = plain ? null : codeOf(id, source, geometry, { copies, known });
     const through = leaf || source.light?.()?.through, light = unlit ? null : shade(room ? 'room' : key === 'whale' ? 'whale' : through ? 'through' : 'plain');
     const program = programFor(id, it, light, { tint: copies, placed, leaf, coloured, blend: Boolean(blend), wet, sunny: wet && whole, far: key === 'sky', shine: Boolean(source.emissiveNode), coded: Boolean(source.look), mark: markOf(source) });
-    const made = surfaceOf(wgsl, `island ${id}`, program, valuesOf(it, { islandRoughness: () => source.roughness ?? 0.9, islandMetalness: () => source.metalness ?? 0, ...(room && shade.room(room)) }), mapsOf(it, program, source));
-    Object.assign(made.material, { cull: source.side === THREE.FrontSide ? CULLFACE_BACK : CULLFACE_NONE, depthWrite: !blend || wet, alphaToCoverage: leaf && samples > 1, ...(blend && { blendState: blend === 'added' ? ADDED : OVER }) });
-    made.material.update(); return { ...made, program };
+    const material = surfaceOf(wgsl, `island ${id}`, program, valuesOf(it, { islandRoughness: () => source.roughness ?? 0.9, islandMetalness: () => source.metalness ?? 0, ...(room && shade.room(room)) }), mapsOf(it, program, source));
+    Object.assign(material, { cull: source.side === THREE.FrontSide ? CULLFACE_BACK : CULLFACE_NONE, depthWrite: !blend || wet, alphaToCoverage: leaf && samples > 1, ...(blend && { blendState: blend === 'added' ? ADDED : OVER }) });
+    material.update(); return material;
   }
 
   // Round edges, for all parts of houses. The sum is the one of `shapeOf` in surfaces.js. Copies bring the width of their edges in the place of their colour.
@@ -51,23 +51,21 @@ export function createMaterials(device, { coder, textures, seen, whole, samples 
   }
   function makeCaster(source, geometry, copies, { sheet, edge, bare, key }) {
     const id = edge || bare ? '' : idOf(source, geometry, copies), it = edge ? roundEdges(edge, copies) : bare ? null : codeOf(id, source, geometry, { copies }), leaf = source.key === 'leaves';
-    const program = programFor(`shadow ${edge ? copies || edge : id}`, it, null, { tint: Boolean(edge) && copies, leaf, dark: true }), made = surfaceOf(wgsl, `island shadow ${id || key}`, program, valuesOf(it), mapsOf(it, program, source));
+    const program = programFor(`shadow ${edge ? copies || edge : id}`, it, null, { tint: Boolean(edge) && copies, leaf, dark: true }), material = surfaceOf(wgsl, `island shadow ${id || key}`, program, valuesOf(it), mapsOf(it, program, source));
     // As in three.js, solid things throw it with their far sides, so that they do not darken themselves.
-    made.material.cull = sheet ? CULLFACE_NONE : CULLFACE_FRONT; made.material.update(); return made;
+    material.cull = sheet ? CULLFACE_NONE : CULLFACE_FRONT; material.update(); return material;
   }
 
   return {
     ...store, moment,
     /** `copies` says that it has many places, `placed` that it has numbers of its own instead, `known` which names the code has for some textures, and `id` is for what is not known by `idOf`. */
-    of: (source, geometry, options = {}) => store.of(source, () => make(source, geometry, options)).material,
+    of: (source, geometry, options = {}) => store.of(source, () => make(source, geometry, options)),
     /** What throws a shadow needs no look, but the shape that the surface gives it: round edges, and the wind in leaves and grass. So many share one. */
     casterOf(source, geometry, copies = false) {
       const sheet = source.side !== THREE.FrontSide, edge = edgeOf(source, geometry), bare = !source.shape && !source.positionNode && !edge, key = edge ? `${sheet}:${copies || edge}` : bare ? `${sheet}` : source;
-      return (key === source ? casters : common).of(key, () => makeCaster(source, geometry, copies, { sheet, edge, bare, key })).material;
+      return (key === source ? casters : common).of(key, () => makeCaster(source, geometry, copies, { sheet, edge, bare, key }));
     },
     edgeOf,
-    /** Hands over the numbers of this moment, before a picture is drawn. */
-    refresh() { moment(); for (const all of [store, casters]) for (const { refresh } of all.values()) refresh(); },
     begin() { store.begin(); casters.begin(); },
     sweep() { store.sweep(); casters.sweep(); },
     dispose() { for (const own of [store, casters, common]) own.dispose(); },
