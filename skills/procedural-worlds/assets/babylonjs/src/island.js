@@ -85,7 +85,7 @@ export async function createIsland(scene, { coder, atmosphere, quality = 'high',
 
   const graph = new FrameGraph(scene, false), { textureManager: textures } = graph, shown = { picture: { meshes: [], particleSystems: [] }, water: { meshes: [], particleSystems: [] }, shade: { meshes: [], particleSystems: [] }, wide: { meshes: [], particleSystems: [] } };
   const target = (name, format, type) => textures.createRenderTargetTexture(name, { size: { width: 100, height: 100 }, sizeIsPercentage: true, options: { createMipMaps: false, samples, types: [type], formats: [format], useSRGBBuffers: [false], labels: [name] } });
-  const shadowOf = (name, light, list, size) => { const t = new FrameGraphShadowGeneratorTask(name, graph); t.light = light; t.camera = eye; t.objectList = list; t.mapSize = size; t.bias = 0.0006; t.normalBias = 0; t.filteringQuality = 1; graph.addTask(t); return t; };
+  const shadowOf = (name, light, list, size) => { const t = new FrameGraphShadowGeneratorTask(name, graph); t.light = light; t.camera = eye; t.objectList = list; t.mapSize = size; t.bias = 0; t.normalBias = 0; t.filteringQuality = 1; graph.addTask(t); return t; };
   const near = shadowOf('sun shadows', sun, shown.shade, Q.shadow), all = wide && shadowOf('island shadows', wide, shown.wide, 2048);
   const color = target('light', RGBA, HALF), depth = target('depth', Constants.TEXTUREFORMAT_DEPTH32_FLOAT, 1);
   const clear = new FrameGraphClearTextureTask('clear', graph); Object.assign(clear, { targetTexture: color, depthTexture: depth, clearColor: true, clearDepth: true, color: new Color4(0, 0, 0, 1) }); graph.addTask(clear);

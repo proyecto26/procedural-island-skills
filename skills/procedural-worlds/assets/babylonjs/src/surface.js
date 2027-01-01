@@ -10,6 +10,21 @@ export const SUN = {
   wgsl: 'var seenSunSampler: sampler_comparison;\nvar seenSun: texture_depth_2d;\nfn seeSun(p: vec3f) -> vec4f { let c = (uniforms.sunSees * vec4f(p, 1.0)).xyz; let uv = c.xy * 0.5 + 0.5; let lit = textureSampleCompareLevel(seenSun, seenSunSampler, clamp(uv, vec2f(0.0), vec2f(1.0)), clamp(c.z, 0.0, 1.0)); return vec4f(select(1.0, lit, all(abs(c.xy) < vec2f(1.0)) && c.z < 1.0)); }',
   glsl: 'uniform highp sampler2DShadow seenSun;\nvec4 seeSun(vec3 p) { vec3 c = (sunSees * vec4(p, 1.0)).xyz; vec3 at = c * 0.5 + 0.5; return vec4(all(lessThan(abs(c), vec3(1.0))) ? textureLod(seenSun, at, 0.0) : 1.0); }',
 };
+/** The same for water: six places around the point, in an order of its own for each pixel, and then the mean of four pixels. `sunlit` and `calm` in water.js. */
+const SOFT = {
+  wgsl: `fn seeSunSoft(p: vec3f, pixel: vec2f) -> f32 {
+  let c = (uniforms.sunSees * vec4f(p, 1.0)).xyz; let uv = c.xy * 0.5 + 0.5; let spin = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) * 6.2832; var sum = 0.0;
+  for (var i = 0; i < 6; i++) { let k = f32(i); let a = spin + k * 2.4; sum += textureSampleCompareLevel(seenSun, seenSunSampler, uv + vec2f(cos(a), sin(a)) * (k * 0.00026 + 0.0004), c.z - 0.0012); }
+  let v = select(1.0, sum / 6.0, max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.49); let odd = floor(pixel) % vec2f(2.0);
+  let row = v + dpdx(v) * (0.5 - odd.x) * dpdx(odd.x); return row + dpdy(row) * (0.5 - odd.y) * dpdy(odd.y);
+}`,
+  glsl: `float seeSunSoft(vec3 p, vec2 pixel) {
+  vec3 at = (sunSees * vec4(p, 1.0)).xyz * 0.5 + 0.5; float spin = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) * 6.2832, sum = 0.0;
+  for (int i = 0; i < 6; i++) { float k = float(i), a = spin + k * 2.4; sum += textureLod(seenSun, vec3(at.xy + vec2(cos(a), sin(a)) * (k * 0.00026 + 0.0004), at.z - 0.0012), 0.0); }
+  float v = max(abs(at.x - 0.5), abs(at.y - 0.5)) < 0.49 ? sum / 6.0 : 1.0; vec2 odd = mod(floor(pixel), 2.0);
+  float row = v + dFdx(v) * (0.5 - odd.x) * dFdx(odd.x); return row + dFdy(row) * (0.5 - odd.y) * dFdy(odd.y);
+}`,
+};
 // What water sees: the picture without it, and the distance in its alpha. Babylon.js counts rows from the bottom, the translated code from the top.
 const WATER = {
   wgsl: 'var<private> PIXEL: vec4f;\nvar islandBehindSampler: sampler;\nvar islandBehind: texture_2d<f32>;\nfn pixelsBehind() -> vec2f { return vec2f(textureDimensions(islandBehind)); }\nfn sampleBehindDirect(uv: vec2f) -> vec4f { return textureSampleLevel(islandBehind, islandBehindSampler, vec2f(uv.x, 1.0 - uv.y), 0.0); }\nfn sampleBehind(uv: vec2f) -> vec4f { return sampleBehindDirect(uv); }',
@@ -49,11 +64,11 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
   // The sun is looked up a little way out from the surface, as three.js does with its normalBias of 0.04.
   if (light) vertex['!vPositionFromLight(\\d)=(\\w*\\.?)lightMatrix(\\d)\\*worldPos;'] = `vPositionFromLight$1=$2lightMatrix$3*(worldPos+${v4}(normalize(${to('vNormalW')})*0.04,0.0));`;
   if (far) vertex.CUSTOM_VERTEX_MAIN_END = `${wgsl ? 'vertexOutputs.position.z = vertexOutputs.position.w * 0.9999993;' : 'gl_Position.z = gl_Position.w * 0.999999;'}`;
-  const fragment = { CUSTOM_FRAGMENT_DEFINITIONS: [...Object.entries(types).map(([n, t]) => varying(n, t)), ...pictures.map((n) => reader(wgsl, n, true)), ...(wet ? [WATER[wgsl ? 'wgsl' : 'glsl']] : []), ...(sunny ? [SUN[wgsl ? 'wgsl' : 'glsl']] : []), worded(wgsl, 'fragment', it?.header), light?.header ?? ''].join('\n') };
+  const fragment = { CUSTOM_FRAGMENT_DEFINITIONS: [...Object.entries(types).map(([n, t]) => varying(n, t)), ...pictures.map((n) => reader(wgsl, n, true)), ...(wet ? [WATER[wgsl ? 'wgsl' : 'glsl']] : []), ...(sunny ? [SUN[wgsl ? 'wgsl' : 'glsl'], SOFT[wgsl ? 'wgsl' : 'glsl']] : []), worded(wgsl, 'fragment', it?.header), light?.header ?? ''].join('\n') };
   // Roughness as three.js has it: never quite smooth, and more where the surface turns away within a pixel.
   const turn = (d) => `abs(${wgsl ? `dpd${d}` : `dFd${d}`}(${at('vNormalW')}))`, extra = coded && !leaf ? `islandRough = rough;${shine ? ' islandShine = shine;' : ''}` : '';
   fragment.CUSTOM_FRAGMENT_BEFORE_LIGHTS = [own('f32', 'islandRough', '-1.0'), own('vec3<f32>', 'islandShine', `${v3}(0.0)`), fix('vec3<f32>', 'islandTurn', `max(${turn('x')}, ${turn('y')})`),
-    it ? `${wet ? `PIXEL = ${wgsl ? 'fragmentInputs.position' : 'gl_FragCoord'}; PIXEL.y = pixelsBehind().y - PIXEL.y;` : ''}{ ${own('vec3<f32>', 'albedo', `surfaceAlbedo${tint ? ` * ${at('vTint')}.rgb` : ''}`)} ${own('vec3<f32>', 'normal', `normalize(${at('vNormalW')})`)}\n${worded(wgsl, 'fragment', it.fragment.replace(/SUNOPEN = calculateShadow\([^;]*\);/, `SUNOPEN = ${sunny ? `seeSun(${at('vPositionW')}).x` : '1.0'};`)).replace('EXTRA', extra)}\nsurfaceAlbedo = albedo; normalW = normal; }` : tint ? `surfaceAlbedo *= ${at('vTint')}.rgb;` : ''].join('\n');
+    it ? `${wet ? `PIXEL = ${wgsl ? 'fragmentInputs.position' : 'gl_FragCoord'}; PIXEL.y = pixelsBehind().y - PIXEL.y;` : ''}{ ${own('vec3<f32>', 'albedo', `surfaceAlbedo${tint ? ` * ${at('vTint')}.rgb` : ''}`)} ${own('vec3<f32>', 'normal', `normalize(${at('vNormalW')})`)}\n${worded(wgsl, 'fragment', it.fragment.replace(/\b(f32|float)\( true \)/g, `$1(${wgsl ? 'fragmentInputs.frontFacing' : 'gl_FrontFacing'})`).replace(/SUNOPEN = calculateShadow\([^;]*\);/, `SUNOPEN = ${sunny ? `seeSunSoft(${at('vPositionW')}, PIXEL.xy)` : '1.0'};`)).replace('EXTRA', extra)}\nsurfaceAlbedo = albedo; normalW = normal; }` : tint ? `surfaceAlbedo *= ${at('vTint')}.rgb;` : ''].join('\n');
   if (leaf) {
     // The edge of a leaf is a pixel wide and lies around an alpha of 0.42, and becomes how much of the pixel is covered.
     fragment['!if\\s*\\(alpha<ALPHATESTVALUE\\)\\s*(\\{\\s*)?discard;(\\s*\\})?'] = ' '; fragment['!#ifndef ALPHABLEND\\s*alpha=1\\.0;\\s*#endif'] = ' ';
