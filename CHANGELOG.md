@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.4.0 - 2027-01-01
 
 - Islands in **Babylon.js** games: `assets/babylonjs/dist` is a package with `createIslands(scene, { recipe, seed })`. The same worlds with the same detail, made of meshes, `PBRMaterial`, lights and shadows of Babylon.js, with WebGPU and WebGL 2. The game does not install three.js. See [the guide](skills/procedural-worlds/references/babylonjs.md), with its limits, and the small game in `assets/babylonjs/example`.
 - Islands in **PlayCanvas** games: `assets/playcanvas/dist` is a package with `createIslands(app, { recipe, seed })`, made of mesh instances, `LitMaterial`, lights and shadows of PlayCanvas, with WebGPU and WebGL 2. See [the guide](skills/procedural-worlds/references/playcanvas.md), with its limits, and the small game in `assets/playcanvas/example`.
@@ -8,6 +8,8 @@
 - A start that fails, or an island that does not take the place of another, leaves nothing in the scene of the game, in any of the ports. `dispose()` in Babylon.js gives the scene its own environment, camera and frame graph back.
 - A wind that rises above 1 for the first time no longer holds up the picture: the petals and leaves it blows about are prepared with the island.
 - PixiJS with WebGL 2: a game with 2D of its own over the island, never drawn before, no longer fails to start.
+- Less memory: the tiles of the ground share their corners. At high quality the buffers of a village take 66 MB instead of 204 in Babylon.js and 62 instead of 199 in PlayCanvas, and those of a town 83 instead of 277 and 76 instead of 268.
+- The demo with three.js shows its first picture some 10% sooner when the browser has the shaders already, on an Apple M2 Max: all fires share one material, and parts of houses no longer carry numbers that nobody reads. Mountains behind the camera are not drawn, and the pipeline works with two pictures less. All looks as before.
 - The files with shaders say which form they have. Copy them again together with `pixi.js`: an older one is refused.
 
 ## 0.3.0 - 2026-12-31
