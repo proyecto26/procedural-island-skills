@@ -3,8 +3,9 @@
 ## Not released yet
 
 - Islands in **Babylon.js** games: `assets/babylonjs/dist` is a package with `createIslands(scene, { recipe, seed })`. The same worlds with the same detail, made of meshes, `PBRMaterial`, lights and shadows of Babylon.js, with WebGPU and WebGL 2. The game does not install three.js. See [the guide](skills/procedural-worlds/references/babylonjs.md), with its limits, and the small game in `assets/babylonjs/example`.
-- What PixiJS and Babylon.js need alike is written once, in `assets/ports`: reading the shaders, the life of an island in a game, light from around, passes. `tools.mjs` in the folder of each port serves its pages, takes pictures and compares them, in the place of `shot.mjs`, `compare.mjs` and `serve.mjs`.
-- A start that fails, or an island that does not take the place of another, leaves nothing in the scene of the game, neither in PixiJS nor in Babylon.js.
+- Islands in **PlayCanvas** games: `assets/playcanvas/dist` is a package with `createIslands(app, { recipe, seed })`, made of mesh instances, `LitMaterial`, lights and shadows of PlayCanvas, with WebGPU and WebGL 2. See [the guide](skills/procedural-worlds/references/playcanvas.md), with its limits, and the small game in `assets/playcanvas/example`.
+- What the ports need alike is written once, in `assets/ports`: reading the shaders, the life of an island in a game, light from around, passes. `tools.mjs` in the folder of each port serves its pages, takes pictures and compares them, in the place of `shot.mjs`, `compare.mjs` and `serve.mjs`.
+- A start that fails, or an island that does not take the place of another, leaves nothing in the scene of the game, in none of the ports.
 - PixiJS with WebGL 2: a game with 2D of its own over the island, never drawn before, no longer fails to start.
 - The files with shaders say which form they have. Copy them again together with `pixi.js`: an older one is refused.
 

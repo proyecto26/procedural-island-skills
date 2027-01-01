@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Detailed 3D worlds from a recipe and a seed.** A skill for coding agents with an engine inside that draws with three.js, PixiJS 3D or Babylon.js: eroded mountains, rivers with waterfalls and bridges, beaches, villages with wells and market stalls, timber houses and brick shops that you can walk into, stone towers, six kinds of tree, a humpback whale in the sea, and light for every hour of the day. No models and no image files. Works in Claude Code, OpenAI Codex, Cursor, GitHub Copilot CLI and any agent that reads [Agent Skills](https://agentskills.io/).
+**Detailed 3D worlds from a recipe and a seed.** A skill for coding agents with an engine inside that draws with three.js, PixiJS 3D, Babylon.js or PlayCanvas: eroded mountains, rivers with waterfalls and bridges, beaches, villages with wells and market stalls, timber houses and brick shops that you can walk into, stone towers, six kinds of tree, a humpback whale in the sea, and light for every hour of the day. No models and no image files. Works in Claude Code, OpenAI Codex, Cursor, GitHub Copilot CLI and any agent that reads [Agent Skills](https://agentskills.io/).
 
 | Village | Alpine |
 |---|---|
@@ -32,7 +32,7 @@ Then ask for what you need:
 
 > *"Put the village island into my PixiJS 3D game"*
 
-[**See it in the browser**](https://proyecto26.com/procedural-island-skills/). In Chrome on a computer the buttons at the top switch between three.js, PixiJS and Babylon.js on the same island.
+[**See it in the browser**](https://proyecto26.com/procedural-island-skills/). In Chrome on a computer the buttons at the top switch between three.js, PixiJS, Babylon.js and PlayCanvas on the same island.
 
 ## Try the engine
 
@@ -68,6 +68,19 @@ engine.runRenderLoop(() => { islands.update(engine.getDeltaTime() / 1000); scene
 
 The island is part of the scene of the game, with materials, lights and shadows of Babylon.js. [How to use it](skills/procedural-worlds/references/babylonjs.md).
 
+## In a PlayCanvas game
+
+`assets/playcanvas/dist` is the same for the [PlayCanvas engine](https://github.com/playcanvas/engine). It needs `playcanvas`, and no three.js.
+
+```js
+const islands = await createIslands(app, { recipe: 'village', seed: 26 });
+app.on('update', (passed) => islands.update(passed));
+```
+
+The island is part of the app of the game, with materials, lights and shadows of PlayCanvas. [How to use it](skills/procedural-worlds/references/playcanvas.md).
+
+## The worlds
+
 Islands are 160 to 190 m across. `radius` in the recipe makes them larger or smaller.
 
 The same recipe and seed always give the same world, to the last bit, in every browser: generation avoids the maths functions that JavaScript engines round differently. A new mix of terrain, buildings, trees and colours is a new entry in [`recipes.js`](skills/procedural-worlds/assets/engine/src/world/recipes.js); four come included. New shapes such as canyons or lava need code, which the skill explains.
@@ -84,6 +97,7 @@ The same recipe and seed always give the same world, to the last bit, in every b
 - Tried mostly on a Mac: WebGPU in Chrome and Safari, WebGL 2 in Chrome, Safari and Firefox. The automatic tests write every shader but do not draw.
 - With PixiJS 3D it needs exactly `@pixi/3d` 0.2.1 and `pixi.js` 8.24.0. Made for Chrome on a computer: [the guide](skills/procedural-worlds/references/pixijs.md#limits) says how it does elsewhere.
 - With Babylon.js it needs exactly `@babylonjs/core` 9.40.0. Measured in Chrome on a Mac only: [the guide](skills/procedural-worlds/references/babylonjs.md#limits) has the numbers.
+- With PlayCanvas it needs exactly `playcanvas` 2.25.0. Measured in Chrome on a Mac only too: [the guide](skills/procedural-worlds/references/playcanvas.md#limits) has the numbers.
 - High quality is heavy: 2.1 to 5.3 million triangles per frame, 5 to 9 ms at 1920 x 1080 on an Apple M2 Max in Chrome. `medium` and `low` are faster, but draw nearly as many triangles. A Galaxy Note 9 draws about 8 pictures a second at low quality from the air.
 
 ## Credits

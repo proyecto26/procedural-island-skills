@@ -14,6 +14,6 @@ export { recipes, suitedQuality as suited };
 export async function createIslands(app, { recipe = 'village', seed = 26, quality = 'high', hour, wind = 1, codes = {} } = {}) {
   const device = app.graphicsDevice, api = device.isWebGPU ? 'webgpu' : 'webgl', coder = await loadCodes(api, codes[api]), atmosphere = createAtmosphere(hour === undefined ? {} : { hour });
   const { width, height } = device, island = createIsland(app, { coder, atmosphere, quality, width, height }), resized = device.on('resizecanvas', (w, h) => island.resize(w, h));
-  const settle = (game, here) => island.settle(() => { game.update(0, { everything: true }); app.render(); }, here);
+  const settle = (game, here) => island.settle(() => game.update(0, { everything: true }), here);
   return createGame({ api, island, atmosphere, canvas: device.canvas, recipe, seed, wind, settle, device, leave: () => resized.off(), own: { sun: island.sun, camera: island.viewer } });
 }

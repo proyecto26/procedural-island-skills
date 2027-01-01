@@ -37,7 +37,7 @@ engine.runRenderLoop(() => {
 
 | | |
 |---|---|
-| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `paths` |
+| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `paths`. `null` after `show` failed |
 | `islands.whale` | where the whale is now: `x`, `y`, `z`, `heading`. `null` on an island without one |
 | `islands.sun`, `islands.camera` | the light and the camera of Babylon.js. The island moves both |
 | `look(eye, to)` | places the camera |

@@ -119,10 +119,14 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     },
     /** Hands the shaders the numbers of this moment. It has to come after the matrices of the shadows are known, and before the first surface is drawn. */
     refresh() { materials.moment(); frame.refresh(); },
-    /** Calls `draw` until all shaders are made and a whole picture is on the screen. `check` may throw to stop it. */
-    async settle(draw, check = () => {}) {
+    /** Draws until all shaders are made and a whole picture is on the screen. `update` brings the island to the moment of each picture, and `check` may throw to stop it. */
+    async settle(update, check = () => {}) {
       const late = performance.now() + 120000, rest = async () => { await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); };
-      for (let whole = 0; whole < 2;) { draw(); await rest(); const waits = device.getPrecompilePendingCount() > 0; while (device.getPrecompilePendingCount() > 0) { await rest(); device.precompileFrameEnd(); } whole = waits ? 0 : whole + 1; }
+      const ready = async () => { let waits = 0; while (device.getPrecompilePendingCount() > 0) { waits++; await rest(); device.precompileFrameEnd(); } return !waits; }, draw = () => { update(); app.render(); };
+      // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there.
+      // No picture is drawn here, so nothing says `prerender`. The maps of the shadows are there once it has looked what is in sight.
+      update(); scene.once('cull:end', () => island.refresh()); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); await ready();
+      for (let whole = 0; whole < 2;) { draw(); await rest(); whole = await ready() ? whole + 1 : 0; }
       settled = true; stale = true;
       // The game would stand still while the graphics card is busy with the first one.
       draw(); await device.wgpu?.queue.onSubmittedWorkDone(); check();

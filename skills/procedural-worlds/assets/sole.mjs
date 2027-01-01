@@ -1,4 +1,4 @@
-// Takes the package of a port apart from three.js: nothing of it is left but its shapes and its arithmetic. Used by the builds in pixijs/ and in babylonjs/.
+// Takes the package of a port apart from three.js: nothing of it is left but its shapes and its arithmetic. Used by the builds of all ports.
 import { createRequire } from 'node:module';
 // What stands for the shader language: a thing that takes every call and gives itself back, and values that can be set and read.
 const nothing = `const again = new Set(['setGroup', 'setName', 'onObjectUpdate', 'onRenderUpdate', 'onFrameUpdate']);

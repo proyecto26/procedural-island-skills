@@ -35,7 +35,7 @@ export async function createStage({ parent, camera, atmosphere, quality, prefer 
     show(world, view) { given = { world, view }; bring(); }, renew(world) { given = { world, view: given.view }; bring(); },
     async prepare() {
       bring(); const was = [...extras].map((entity) => [entity, entity.enabled]), ends = () => { if (stopped) throw new Error('The graphics card stopped'); }; for (const entity of extras) entity.enabled = true;
-      try { await island.settle(() => { island.update(moment.seconds, { ...moment, passed: 0, everything: true }); draw(); }, ends); } finally { for (const [entity, on] of was) entity.enabled = on; }
+      try { await island.settle(() => island.update(moment.seconds, { ...moment, passed: 0, everything: true }), ends); } finally { for (const [entity, on] of was) entity.enabled = on; }
       island.update(moment.seconds, { ...moment, passed: 0 }); draw(); await device.wgpu?.queue.onSubmittedWorkDone(); last?.remove(); last = null;
     },
     /** While shaders are made everything stays as it is. `render` is not called then, so the island is only brought to the moment there. */

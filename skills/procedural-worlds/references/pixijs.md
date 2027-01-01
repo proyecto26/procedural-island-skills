@@ -33,7 +33,7 @@ app.ticker.add(({ deltaMS }) => islands.update(deltaMS / 1000, { visitors: [play
 
 | | |
 |---|---|
-| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `paths` |
+| `islands.world` | the plain data of the island: `center`, `radius`, `buildings`, `paths`. `null` after `show` failed |
 | `islands.whale` | where the whale is now: `x`, `y`, `z`, `heading`. `null` on an island without one |
 | `islands.root` | where the game puts its meshes and lights. 1 is a metre, y points up |
 | `look(eye, to)` | places the camera |
