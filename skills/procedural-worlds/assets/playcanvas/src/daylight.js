@@ -13,10 +13,15 @@ function lightOf(app, name, shadowResolution, keep) {
   app.root.addChild(entity); return Object.assign(entity, { box: new BoundingBox() });
 }
 
-/** Has the lights of an app take their shadows anew: PlayCanvas keeps for each what it had for cameras that are gone, and for lights in clusters. */
-export function renewShadows(app) {
-  for (const light of app.root.findComponents('light')) if (light.castShadows) { light.castShadows = false; light.castShadows = true; if (light.shadowUpdateMode === SHADOWUPDATE_NONE) light.shadowUpdateMode = SHADOWUPDATE_THISFRAME; }
+/** All lights of an app, also those that the game has taken out of its tree for a while. */
+const lightsOf = (app) => Object.values(app.systems.light.store).map(({ entity }) => entity.light);
+/** Gives each light shadows of its own instead of a place in the one picture of all clusters. What was drawn before would go on with that picture otherwise. */
+export function leaveClusters(app) {
+  app.scene.clusteredLightingEnabled = false;
+  for (const light of lightsOf(app)) if (light.castShadows) { light.castShadows = false; light.castShadows = true; if (light.shadowUpdateMode === SHADOWUPDATE_NONE) light.shadowUpdateMode = SHADOWUPDATE_THISFRAME; }
 }
+/** PlayCanvas keeps in each light what that had for every camera, also when the camera is gone. */
+export function forgetCamera(app, camera) { for (const { light } of lightsOf(app)) light._renderData = light._renderData.filter((one) => one.camera !== camera); }
 
 /** One shadow map follows what is looked at. With `whole` another holds the whole island, for the shafts of light in the haze and for the sea; its light shines on nothing. `keep` takes what has to go again. */
 export function createSun(app, atmosphere, whole, mapSize, keep) {

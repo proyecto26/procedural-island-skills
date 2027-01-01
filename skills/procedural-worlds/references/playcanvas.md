@@ -71,7 +71,7 @@ cd ../playcanvas && npm install && npm run build                # the package an
 
 The patterns of the surfaces are written once, in the shader language of three.js. `bake` translates them to WGSL and GLSL, and `src/surface.js` puts them into `LitMaterial` as its shader chunk, the extension point that PlayCanvas has for that. Light, shadows and reflections are those of PlayCanvas.
 
-What it uses of PlayCanvas that is private, to look at with another version: `app.precompileScene` and `device.getPrecompilePendingCount` in `settle` of `src/island.js`, since `app.precompile()` only works once the app runs; `_aabb` of mesh instances in `src/things.js`; `getRenderData` of lights in `src/frame.js`; and the lines of its shader chunks that `src/shade.js` changes, which fails at once if they are not there.
+What it uses of PlayCanvas that is private, to look at with another version: `app.precompileScene` and `device.getPrecompilePendingCount` in `settle` of `src/island.js`, since `app.precompile()` only works once the app runs; `_aabb` of mesh instances in `src/things.js`; `getRenderData` of lights in `src/frame.js` and their `_renderData` in `src/daylight.js`; and the lines of its shader chunks that `src/shade.js` changes, which fails at once if they are not there.
 
 Then compare both renderers, side by side:
 
