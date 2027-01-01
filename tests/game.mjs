@@ -103,7 +103,7 @@ await Promise.all(apis.map(async (api) => {
   if (engine !== 'playcanvas') return;
   // With WebGL 2 the lights leave their clusters for an island, and one that was drawn before needs a shadow map of its own, with six sides.
   await page.goto(`http://localhost:${port}/game.html?still=1&api=${api}&quality=low&lamp=1`); await page.waitForFunction(() => window.DONE, null, { timeout: 60000 }).catch(() => is('is not ready with a lamp', false));
-  const sides = await page.evaluate(() => { const { app, islands, lamp, box } = window; lamp.setPosition(box.getPosition().x, box.getPosition().y + 2, box.getPosition().z); for (let i = 0; i < 3; i++) { islands.update(0.02); app.render(); } return lamp.light.light.shadowMap.renderTargets.length; });
+  const sides = await page.evaluate(() => { const { app, islands, lamp, box } = window; lamp.setPosition(box.getPosition().x, box.getPosition().y + 2, box.getPosition().z); for (let i = 0; i < 3; i++) { islands.update(0.02); app.render(); } return new Set(lamp.light.light.shadowMap.renderTargets).size; });
   is(`a lamp has ${sides} sides`, api === 'webgpu' || sides === 6);
 }));
 for (const w of new Set(wrong)) console.log('WRONG', w); await browser.close(); process.exit(wrong.length ? 1 : 0);
