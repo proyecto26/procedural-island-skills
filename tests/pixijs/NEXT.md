@@ -100,13 +100,15 @@ At 60 Hz none of the sixteen has a late picture while the hour stands still; Pix
 
 **Failures.** Shaders that never come end with an error in both APIs, at the start and in `show()`, and the next try works (`game.mjs`). With WebGL it used to wait for ever. `leaks.mjs` counts programs and pipelines too: after ten rounds nothing grows, with both APIs.
 
-**On one commit** (`b826921` and the page built from it): 92 of 92 in `check.mjs` with every planted fault found, 429 of 429 unit tests, `site.mjs` 56 of 56 (four of them came late at first, on both engines, as the worker did not start within 10 s on a busy computer, and passed twice when repeated), `site-play`, `game`, `life`, `play`, `whale`, `look-up`, `leaks` and `start` with both APIs. After it came the changes of the light and of the review below, and everything was run again.
+**On one commit** (`b826921` and the page built from it): 92 of 92 in `check.mjs` with every planted fault found, 429 of 429 unit tests, `site.mjs` 56 of 56 (four of them came late at first, on both engines, as the worker did not start within 10 s on a busy computer, and passed twice when repeated), `site-play`, `game`, `life`, `play`, `whale`, `look-up`, `leaks` and `start` with both APIs. After it came the changes of the light and of the review below, and all of it was run again, with the speed of the cases that they touch.
 
 **Review.** Codex had no use left until 5 January 2027, so another agent, which had not seen the work, read the code on 31 December: approve with changes, 0.85. Codex is to read it once it can. What it found, each now with a test that fails on the code before:
 
 - An hour that stood still for a single picture counted as fixed, and all of the light was made again. A clock of 30 steps a second did that 89 times in three seconds. Now an hour counts as fixed after 1.5 s, the work is spread over pictures, and midnight is no jump (`day.mjs`: 0 times).
 - A second `show()` while the first prepared its shaders left the drawing of PixiJS changed for good. Now they take turns on each renderer, also after `dispose()` (`inTurn` in `prepare.js`; `game.mjs` with slow shaders, both APIs).
 - The guide lacked steps; its commands were followed in an empty folder.
+
+It read the corrections too, found both right and nothing else that should hold the merge back (0.9).
 
 **On one commit** (`93b24c4` and the page built from it): `check.mjs` 92 of 92, `site.mjs` 56 of 56, unit tests 429 of 429, and `site-play`, `game`, `life`, `play`, `whale`, `look-up`, `day` and `leaks` with both APIs.
 
