@@ -2,6 +2,8 @@
 // reflections are those of Babylon.js. What a surface looks like was translated from the engine beforehand: see code-<api>.json.
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js';
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js';
+import { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer.js';
+import { SHARED } from '@engine/render/detail.js';
 
 /** The types of the translated code: as WGSL and GLSL write them, and how many numbers they hold. */
 export const TYPES = { f32: ['f32', 'float', 1], i32: ['i32', 'int', 1], 'vec2<f32>': ['vec2f', 'vec2', 2], 'vec3<f32>': ['vec3f', 'vec3', 3], 'vec4<f32>': ['vec4f', 'vec4', 4], 'mat4x4<f32>': ['mat4x4f', 'mat4', 16], float32: ['f32', 'float', 1], float32x2: ['vec2f', 'vec2', 2], float32x3: ['vec3f', 'vec3', 3], float32x4: ['vec4f', 'vec4', 4] };
@@ -48,11 +50,29 @@ export const worded = (wgsl, part, code = '') => { const w = WORDS[wgsl ? 'wgsl'
 
 const programs = new Map();
 /**
+ * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. It has a block of its own, written once in a picture. Among the numbers of
+ * each material it would have them all sent again, for every mesh.
+ */
+const MOMENT = { islandView: 'mat4x4<f32>', islandLens: 'mat4x4<f32>', sunSees: 'mat4x4<f32>', uClouds: 'vec3<f32>', cloudsAir: 'vec3<f32>', aroundNow: 'vec3<f32>', uClock: 'f32', uDark: 'f32', uThin: 'f32', uInside: 'f32', uWind: 'f32' };
+export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, { uTime: 'uClock', uNight: 'uDark' }[k] ?? k]));
+const BLOCK = 'IslandMoment', OFTEN = new RegExp(`\\buniforms\\.(${Object.keys(MOMENT).join('|')})\\b`, 'g');
+const momentOf = (wgsl) => (wgsl ? `struct ${BLOCK}Numbers { ${Object.entries(MOMENT).map(([n, t]) => `${n}: ${t},`).join(' ')} };\nvar<uniform> ${BLOCK}: ${BLOCK}Numbers;` : `layout(std140) uniform ${BLOCK} { ${Object.entries(MOMENT).map(([n, t]) => `highp ${TYPES[t][1]} ${n};`).join(' ')} };`);
+/** The block for one scene. `values` gives each number by its name. Call `write` before the first surface of a picture is drawn. */
+export function createMoment(engine, values) {
+  const block = new UniformBuffer(engine, undefined, true, BLOCK); for (const [n, t] of Object.entries(MOMENT)) block.addUniform(n, TYPES[t][2]); block.create(); let last = -1;
+  return { block, dispose: () => block.dispose(), write() {
+    if (last === engine.frameId) return; last = engine.frameId;
+    for (const [n, t] of Object.entries(MOMENT)) { const v = values[n](), size = TYPES[t][2]; if (size === 1) block.updateFloat(n, v); else if (size === 3) block.updateFloat3(n, v.x ?? v.r, v.y ?? v.g, v.z ?? v.b); else block.updateMatrices(n, v.elements); }
+    block.update();
+  } };
+}
+
+/**
  * What all materials of one kind share: their code for Babylon.js. `it` is an entry of code.js or code-baked.js, or null for a plain thing. `light` comes from shade.js. In `options`,
  * `tint` says that every copy has a colour, `mark` is what goes into the alpha of the picture, `leaf` cuts out leaves, and `unlit` leaves the colour as it is.
  */
-export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', leaf = false, unlit = false, shine = false, far = false, blend = false, wet = false, sunny = false, dark = false, coded = Boolean(it) } = {}) {
-  const key = `${wgsl}:${id}`; if (programs.has(key)) return programs.get(key);
+export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', leaf = false, unlit = false, shine = false, far = false, blend = false, wet = false, sunny = false, dark = false, blocks = true, coded = Boolean(it) } = {}) {
+  const key = `${wgsl}:${blocks}:${id}`; if (programs.has(key)) return programs.get(key);
   const k = wgsl ? 0 : 1, v3 = wgsl ? 'vec3f' : 'vec3', v4 = wgsl ? 'vec4f' : 'vec4', own = (type, name, value) => (wgsl ? `var ${name}: ${TYPES[type][0]} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`);
   const fix = (type, name, value) => (wgsl ? `let ${name} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`), varying = (name, type) => (wgsl ? `varying ${name}: ${TYPES[type][0]};` : `varying ${TYPES[type][1]} ${name};`), attribute = (name, type) => (wgsl ? `attribute ${name}: ${TYPES[type][0]};` : `attribute ${TYPES[type][1]} ${name};`);
   const at = (name) => (wgsl ? `fragmentInputs.${name}` : name), to = (name) => (wgsl ? `vertexOutputs.${name}` : name), from = (name) => (wgsl ? `vertexInputs.${name}` : name), held = (name) => (wgsl ? `uniforms.${name}` : name);
@@ -85,13 +105,20 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
   // The picture keeps light as it is, and its alpha tells what a thing is: see LIGHT in the engine.
   fragment.CUSTOM_FRAGMENT_BEFORE_FOG = own('vec3<f32>', 'islandLight', 'finalColor.rgb'); fragment.CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR = `finalColor = ${v4}(max(islandLight, ${v3}(0.0)), ${blend ? 'alpha' : mark});`; }
   const fields = [...(it?.used ?? []).map((n) => [n, 'f32']), ...Object.entries(it?.fields ?? {}).map(([n, { type }]) => [n, type]), ...Object.entries(light?.fields ?? {}), ...(sunny ? [['sunSees', 'mat4x4<f32>']] : [])], all = JSON.stringify([vertex, fragment]); for (const n of ['islandView', 'islandLens']) if (all.includes(n)) fields.push([n, 'mat4x4<f32>']);
-  const made = { number: programs.size + 1, id, code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, uniforms: fields.map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })), held }; programs.set(key, made); return made;
+  // The numbers of the moment are read from their own block, whatever name the translated code has for them. Babylon.js has no blocks with WebGL in some browsers, such as Chrome on a Mac.
+  const other = !blocks ? [] : Object.entries(it?.fields ?? {}).filter(([n, { node, i }]) => i === undefined && SAME.has(node) && SAME.get(node) !== n).map(([n, { node }]) => [n, SAME.get(node)]); let moment = false;
+  if (blocks) for (const [stage, code] of Object.entries({ VERTEX: vertex, FRAGMENT: fragment })) {
+    let used = false; for (const part of Object.keys(code)) { for (const [n, same] of other) code[part] = code[part].replace(new RegExp(`\\b${n}\\b`, 'g'), same); if (Object.keys(MOMENT).some((n) => new RegExp(`\\b${n}\\b`).test(code[part]))) used = true; if (wgsl) code[part] = code[part].replace(OFTEN, `${BLOCK}.$1`); }
+    if (used) { moment = true; const top = `CUSTOM_${stage}_DEFINITIONS`; code[top] = `${momentOf(wgsl)}\n${code[top] ?? ''}`; }
+  }
+  const renamed = new Set(other.map(([n]) => n));
+  const made = { number: programs.size + 1, id, code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, moment, uniforms: fields.filter(([n], i) => fields.findIndex(([m]) => m === n) === i && !(moment && n in MOMENT) && !renamed.has(n)).map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })), held }; programs.set(key, made); return made;
 }
 
 /** The plugin. `values` gives each number that the surface reads, by its name, and `pictures` its textures. */
 export class IslandSurface extends MaterialPluginBase {
   constructor(material, program, values, pictures, seen) {
-    super(material, 'IslandSurface', 210, { ISLANDSURFACE: 0 }, false); Object.assign(this, { program, values, pictures, seen }); this.doNotSerialize = true;
+    super(material, 'IslandSurface', 210, { ISLANDSURFACE: 0 }, false); this.registerForExtraEvents = true; Object.assign(this, { program, values, pictures, seen }); this.doNotSerialize = true;
     this._pluginManager._addPlugin(this); this._enable(true);
   }
   getClassName() { return 'IslandSurface'; }
@@ -101,6 +128,8 @@ export class IslandSurface extends MaterialPluginBase {
   getCustomCode(part) { return this.program.code[part] ?? null; }
   getUniforms() { const own = this.program.uniforms.map(({ name, type }) => `uniform ${type} ${name};`).join('\n'); return { ubo: this.program.uniforms, vertex: own, fragment: own }; }
   getSamplers(list) { list.push(...this.program.pictures.map((n) => `island${n}`), ...(this.program.wet ? ['islandBehind'] : []), ...(this.program.sunny ? ['seenSun'] : [])); }
+  getUniformBuffersNames(list) { if (this.program.moment) list.push(BLOCK); }
+  hardBindForSubMesh(ubo, scene, engine, subMesh) { if (!this.program.moment) return; const { moment } = this.seen; moment.write(); moment.block.bindToEffect(subMesh.effect, BLOCK); moment.block.bindUniformBuffer(); }
   getAttributes(list) { list.push(...this.program.attributes); }
   getActiveTextures(list) { list.push(...Object.values(this.pictures)); }
   hasTexture(texture) { return Object.values(this.pictures).includes(texture); }

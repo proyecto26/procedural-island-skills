@@ -2,6 +2,7 @@
 import { property, vec4 } from 'three/tsl';
 import { cloudShade } from '@engine/render/detail.js';
 import { roomLight, roomShade } from '@engine/render/surfaces.js';
+import { SAME } from './surface.js';
 
 /** The body of a translated pass as a function of its own: `given` are lines that come before its first step. */
 export function inside(body, given) { const lines = body.split('\n'), at = lines.findIndex((l) => /^\s/.test(l) && l.trim()); lines.splice(at, 0, given); return lines.join('\n'); }
@@ -17,7 +18,7 @@ export function createShade(wgsl, coder) {
     for (const part of Object.values(parts)) for (const [n, { type, size, node }] of Object.entries(part.fields)) {
       if (seen.has(n)) continue; seen.add(n); const k = same(node), t = wgsl ? type : { f32: 'float', 'vec4<f32>': 'vec4' }[type];
       if (size) { const names = Array.from({ length: size }, (_, i) => { fields[`${n}_${i}`] = { type: 'vec4<f32>', k, i }; return held(`${n}_${i}`); }); globals.push(wgsl ? `var<private> R_${n}: array<vec4f, ${size}>;` : `vec4 R_${n}[${size}];`); fill.push(...names.map((v, i) => `R_${n}[${i}] = ${v};`)); }
-      else { fields[n] = { type, k, node }; globals.push(wgsl ? `var<private> R_${n}: ${t};` : `${t} R_${n};`); fill.push(`R_${n} = ${held(n)};`); }
+      else { const own = (!k && SAME.get(node)) || n; fields[own] = { type, k, node }; globals.push(wgsl ? `var<private> R_${n}: ${t};` : `${t} R_${n};`); fill.push(`R_${n} = ${held(own)};`); }
     }
     const word = (text) => Object.keys(parts).flatMap((p) => Object.keys(parts[p].fields)).reduce((all, n) => all.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), `R_${n}`), text);
     for (const part of Object.values(parts)) for (const f of part.code.split(/\n(?=(?:fn|float|vec[234]) \w+ ?\()/)) { const name = f.match(/^(?:fn|float|vec[234]) (\w+)/)?.[1]; if (name && !seen.has(name)) { seen.add(name); codes.push(f); } }
