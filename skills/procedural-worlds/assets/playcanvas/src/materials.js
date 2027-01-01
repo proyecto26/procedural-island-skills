@@ -1,13 +1,13 @@
 // Materials of the engine as those of PlayCanvas: a LitMaterial with the surface of the engine in it, and a plain one for what throws a shadow.
 import * as THREE from 'three/webgpu';
 import { BLENDEQUATION_ADD as SUM, BLENDMODE_ONE as ONE, BLENDMODE_ONE_MINUS_SRC_ALPHA as REST, BLENDMODE_SRC_ALPHA as ALPHA, BLENDMODE_ZERO as NONE, BlendState, CULLFACE_BACK, CULLFACE_FRONT, CULLFACE_NONE } from 'playcanvas';
-import { details, SHARED } from '@engine/render/detail.js';
+import { details } from '@engine/render/detail.js';
 import { bevelOf } from '@engine/render/surfaces.js';
 import { LIVE } from '@ports/codes.js';
 import { createStore } from '@ports/keep.js';
 import { idOf, isPlain, valueOf } from '@ports/objects.js';
 import { createShade } from './shade.js';
-import { createMoment, programOf, surfaceOf } from './surface.js';
+import { createMoment, programOf, SAME, surfaceOf } from './surface.js';
 
 /** How what one can see through is put over the picture: over it, or added to it. */
 const OVER = new BlendState(true, SUM, ALPHA, REST, SUM, ONE, REST), ADDED = new BlendState(true, SUM, ALPHA, ONE, SUM, NONE, ONE);
@@ -22,10 +22,10 @@ export function createMaterials(device, { coder, textures, seen, whole, samples 
   const wgsl = device.isWebGPU, shade = createShade(device, coder), free = (material) => material.destroy();
   // What throws the shadow of one surface goes with it. The few that many share stay.
   const store = createStore(free), casters = createStore(free), common = createStore(free), programs = new Map(), programFor = (id, ...more) => { if (!programs.has(id)) programs.set(id, programOf(wgsl, ...more)); return programs.get(id); };
-  const { camera, around } = seen, shared = (name) => [name, () => SHARED[name].value];
+  const { camera, around } = seen;
   const ALWAYS = {
-    islandEye: () => camera.position, islandView: () => camera.matrixWorldInverse, islandLens: () => camera.projectionMatrix, sunSees: () => ({ elements: seen.sees().data }), cloudsAir: () => SHARED.uClouds.value, aroundNow: () => around.value,
-    ...Object.fromEntries([...LIVE].map(([node, name]) => [name, () => node.value])), ...Object.fromEntries(['uClouds', 'uThin', 'uInside', 'uWind'].map(shared)),
+    islandEye: () => camera.position, islandView: () => camera.matrixWorldInverse, islandLens: () => camera.projectionMatrix, islandSunSees: () => ({ elements: seen.sees().data }), islandAround: () => around.value,
+    ...Object.fromEntries([...SAME].map(([node, name]) => [name, () => node.value])),
   };
   const moment = createMoment(device, ALWAYS);
   const valuesOf = (it, more) => ({ ...ALWAYS, ...Object.fromEntries(Object.entries(it?.fields ?? {}).map(([n, field]) => [n, valueOf(field)])), ...more });
@@ -66,6 +66,8 @@ export function createMaterials(device, { coder, textures, seen, whole, samples 
       return (key === source ? casters : common).of(key, () => makeCaster(source, geometry, copies, { sheet, edge, bare, key }));
     },
     edgeOf,
+    /** All that PlayCanvas has made of them so far. */
+    shaders: () => [store, casters, common].flatMap((own) => [...own.values()]).flatMap((material) => [...material.variants.values()]),
     begin() { store.begin(); casters.begin(); },
     sweep() { store.sweep(); casters.sweep(); },
     dispose() { for (const own of [store, casters, common]) own.dispose(); },

@@ -15,6 +15,9 @@ export function suitedQuality() {
   return Math.min(screen.width, screen.height) < 600 ? 'low' : 'medium';
 }
 
+/** A wind in which petals and leaves fly, which need shaders of their own. */
+const STORM = 3;
+
 const turns = new WeakMap();
 /** Does `work` when all that was asked for before on this device is done, well or not. Two islands must not prepare their shaders at once: ports change how the engine draws meanwhile. */
 function inTurn(device, work) {
@@ -35,10 +38,11 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
     here(); walker?.leave();
     let grown = null;
     try {
-      const next = generateWorld(name, parseSeed(number, 26)); grown = buildWorld(next, { atmosphere }); grown.wind = blowing;
+      const next = generateWorld(name, parseSeed(number, 26)); grown = buildWorld(next, { atmosphere }); grown.wind = Math.max(blowing, STORM);
       island.show(next, grown); view?.dispose(); world = next; view = grown; island.sweep();
       const { center: c } = world; game.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z });
-      await settle(game, here); return world;
+      // So nothing has to be made when the wind rises.
+      await settle(game, here); grown.wind = blowing; return world;
     } catch (error) {
       // Nothing is better than half an island. Who was disposed of has done all this.
       if (!gone) { island.clear(); for (const made of new Set([view, grown])) made?.dispose(); world = null; view = null; } throw error;
@@ -74,15 +78,15 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
     blockedAt: (x, z, radius = 0.3, from = undefined) => blockedAt(world, x, z, radius, from),
     /** Goes for a walk with W A S D, dragging or two fingers, from the free place nearest to `at`, looking to `to`. */
     walk(at, to) { walker ??= createWalker(camera, canvas); walker.enter(world, at, to); return walker; },
-    /** Goes on by `passed` seconds. Call it once for each picture, before the engine draws. Doors open for `visitors`: whoever walks here is one already. */
+    /** Goes on by `passed` seconds. Call it once for each picture, before the engine draws; without an island it does nothing. Doors open for `visitors`: whoever walks here is one already. */
     update(passed, { visitors = [], everything = false } = {}) {
-      if (!view) return; seconds += passed; const walking = Boolean(walker?.on);
+      if (gone || !view) return; seconds += passed; const walking = Boolean(walker?.on);
       if (walking) { walker.update(passed); camera.updateMatrixWorld(); camera.getWorldDirection(target).multiplyScalar(9).add(camera.position); }
       view.visitors = walking ? [walker.position, ...visitors] : visitors;
       const reach = walking ? 24 : Math.min(Math.max(camera.position.distanceTo(target) * 0.9, 16), world.radius * 1.25);
       island.update(seconds, { target, reach, indoors: walking && walker.indoors, passed, walking, everything });
     },
-    dispose() { if (gone) return; gone = true; leave(); walker?.dispose(); island.dispose(); view?.dispose(); },
+    dispose() { if (gone) return; gone = true; leave(); walker?.dispose(); try { island.dispose(); } finally { view?.dispose(); } },
   };
   try { await game.show(recipe, seed); } catch (error) { game.dispose(); throw error; }
   return game;

@@ -1,5 +1,5 @@
 // What a game does: the package alone, with a few things of its own.
-import { AppBase, AppOptions, CameraComponentSystem, Color, createGraphicsDevice, Entity, FILLMODE_FILL_WINDOW, LightComponentSystem, RenderComponentSystem, RESOLUTION_AUTO, StandardMaterial } from 'playcanvas';
+import { AppBase, AppOptions, CameraComponentSystem, Color, createGraphicsDevice, Entity, FILLMODE_FILL_WINDOW, LightComponentSystem, RenderComponentSystem, RESOLUTION_AUTO, StandardMaterial, Texture } from 'playcanvas';
 import { createIslands } from '@dist/playcanvas.js';
 
 const params = new URLSearchParams(location.search), log = (...a) => { (window.LOG ??= []).push(a.join(' ')); console.log(...a); };
@@ -12,5 +12,5 @@ const house = islands.world.buildings[0], a = house.angle + 0.5, at = (d, side) 
 const thing = (type, place, colour) => { const entity = new Entity(type), material = Object.assign(new StandardMaterial(), { diffuse: new Color(...colour), useMetalness: true, metalness: 0, gloss: 0.5 }); material.update(); entity.addComponent('render', { type, material }); entity.setLocalScale(1.2, 1.2, 1.2); entity.setPosition(...place); app.root.addChild(entity); return entity; };
 const box = thing('box', at(9, -1.2), [0.91, 0.25, 0.19]), ball = thing('sphere', at(9, 1.2), [0.35, 0.58, 0.95]);
 const [x, y, z] = at(15, 0); islands.look({ x, y: y + 2.4, z }, { x: house.x, y: house.y + 2, z: house.z });
-Object.assign(window, { islands, app, device, box, ball, createIslands });
+Object.assign(window, { islands, app, device, box, ball, createIslands, Texture });
 if (params.has('still')) app.autoRender = false; else app.on('update', (passed) => { box.rotate(0, passed * 57, 0); islands.update(Math.min(passed, 0.1)); }); app.start(); addEventListener('resize', () => app.resizeCanvas()); window.DONE = true;

@@ -16,20 +16,20 @@ export function plainOf(v, to) {
 }
 /** Whether the sun reaches a place, from the shadow map of the whole island. Its matrix gives places in the map, from 0 to 1. */
 export const SUN = {
-  wgsl: 'var seenSun: texture_depth_2d;\nvar seenSunSampler: sampler_comparison;\nfn seeSun(p: vec3f) -> vec4f { let at = (uniform.sunSees * vec4f(p, 1.0)).xyz; let lit = textureSampleCompareLevel(seenSun, seenSunSampler, clamp(at.xy, vec2f(0.0), vec2f(1.0)), clamp(at.z, 0.0, 1.0)); return vec4f(select(1.0, lit, all(abs(at.xy - 0.5) < vec2f(0.5)) && at.z < 1.0)); }',
-  glsl: 'uniform highp sampler2DShadow seenSun;\nvec4 seeSun(vec3 p) { vec3 at = (sunSees * vec4(p, 1.0)).xyz; return vec4(all(lessThan(abs(at.xy - 0.5), vec2(0.5))) && at.z < 1.0 ? textureLod(seenSun, at, 0.0) : 1.0); }',
+  wgsl: 'var islandSeenSun: texture_depth_2d;\nvar islandSeenSunSampler: sampler_comparison;\nfn seeSun(p: vec3f) -> vec4f { let at = (uniform.islandSunSees * vec4f(p, 1.0)).xyz; let lit = textureSampleCompareLevel(islandSeenSun, islandSeenSunSampler, clamp(at.xy, vec2f(0.0), vec2f(1.0)), clamp(at.z, 0.0, 1.0)); return vec4f(select(1.0, lit, all(abs(at.xy - 0.5) < vec2f(0.5)) && at.z < 1.0)); }',
+  glsl: 'uniform highp sampler2DShadow islandSeenSun;\nvec4 seeSun(vec3 p) { vec3 at = (islandSunSees * vec4(p, 1.0)).xyz; return vec4(all(lessThan(abs(at.xy - 0.5), vec2(0.5))) && at.z < 1.0 ? textureLod(islandSeenSun, at, 0.0) : 1.0); }',
 };
 /** The same for water: six places around the point, in an order of its own for each pixel, and then the mean of four pixels. `sunlit` and `calm` in water.js. */
 const SOFT = {
   wgsl: `fn seeSunSoft(p: vec3f, pixel: vec2f) -> f32 {
-  let at = (uniform.sunSees * vec4f(p, 1.0)).xyz; let spin = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) * 6.2832; var sum = 0.0;
-  for (var i = 0; i < 6; i++) { let k = f32(i); let a = spin + k * 2.4; sum += textureSampleCompareLevel(seenSun, seenSunSampler, at.xy + vec2f(cos(a), sin(a)) * (k * 0.00026 + 0.0004), at.z - 0.0012); }
+  let at = (uniform.islandSunSees * vec4f(p, 1.0)).xyz; let spin = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) * 6.2832; var sum = 0.0;
+  for (var i = 0; i < 6; i++) { let k = f32(i); let a = spin + k * 2.4; sum += textureSampleCompareLevel(islandSeenSun, islandSeenSunSampler, at.xy + vec2f(cos(a), sin(a)) * (k * 0.00026 + 0.0004), at.z - 0.0012); }
   let v = select(1.0, sum / 6.0, max(abs(at.x - 0.5), abs(at.y - 0.5)) < 0.49); let odd = floor(pixel) % vec2f(2.0);
   let row = v + dpdx(v) * (0.5 - odd.x) * dpdx(odd.x); return row + dpdy(row) * (0.5 - odd.y) * dpdy(odd.y);
 }`,
   glsl: `float seeSunSoft(vec3 p, vec2 pixel) {
-  vec3 at = (sunSees * vec4(p, 1.0)).xyz; float spin = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) * 6.2832, sum = 0.0;
-  for (int i = 0; i < 6; i++) { float k = float(i), a = spin + k * 2.4; sum += textureLod(seenSun, vec3(at.xy + vec2(cos(a), sin(a)) * (k * 0.00026 + 0.0004), at.z - 0.0012), 0.0); }
+  vec3 at = (islandSunSees * vec4(p, 1.0)).xyz; float spin = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) * 6.2832, sum = 0.0;
+  for (int i = 0; i < 6; i++) { float k = float(i), a = spin + k * 2.4; sum += textureLod(islandSeenSun, vec3(at.xy + vec2(cos(a), sin(a)) * (k * 0.00026 + 0.0004), at.z - 0.0012), 0.0); }
   float v = max(abs(at.x - 0.5), abs(at.y - 0.5)) < 0.49 ? sum / 6.0 : 1.0; vec2 odd = mod(floor(pixel), 2.0);
   float row = v + dFdx(v) * (0.5 - odd.x) * dFdx(odd.x); return row + dFdy(row) * (0.5 - odd.y) * dFdy(odd.y);
 }`,
@@ -59,9 +59,12 @@ const worded = (wgsl, part, code = '') => {
   const w = WORDS[wgsl ? 'wgsl' : 'glsl'], own = [[/\binstance\.tint\b/g, TINTS[part]], ...(part === 'vertex' ? [[/\bmodelMatrix\b/g, 'dModelMatrix']] : [])]; return [...own, ...w[part], ...w.both].reduce((text, [from, to]) => text.replace(from, to), code);
 };
 
-/** What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. PlayCanvas finds these by their name alone, so each is set once in a picture. */
-const MOMENT = { islandEye: 'vec3<f32>', islandView: 'mat4x4<f32>', islandLens: 'mat4x4<f32>', sunSees: 'mat4x4<f32>', uClouds: 'vec3<f32>', cloudsAir: 'vec3<f32>', aroundNow: 'vec3<f32>', uClock: 'f32', uDark: 'f32', uThin: 'f32', uInside: 'f32', uWind: 'f32' };
-export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, LIVE.get(node) ?? k]));
+/**
+ * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. PlayCanvas finds these by their name alone, so each is set once in a picture. All
+ * names begin with `island`, as the shaders of a game look theirs up in the same place.
+ */
+const MOMENT = { islandEye: 'vec3<f32>', islandView: 'mat4x4<f32>', islandLens: 'mat4x4<f32>', islandSunSees: 'mat4x4<f32>', islandAround: 'vec3<f32>', islandClouds: 'vec3<f32>', islandClock: 'f32', islandDark: 'f32', islandThin: 'f32', islandInside: 'f32', islandWind: 'f32' };
+export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, `island${(LIVE.get(node) ?? k).slice(1)}`]));
 /** Gives the function that sets them. `values` gives each by its name. */
 export function createMoment(device, values) {
   const all = Object.keys(MOMENT).map((name) => [device.scope.resolve(name), values[name], []]);
@@ -86,15 +89,15 @@ export function programOf(wgsl, it, light, { tint = false, placed = false, mark 
 
   // The place of the copy and the bones are in `dModelMatrix`, and the corner is still where its shape has it.
   const bends = Boolean(it?.vertex), turned = lit || bends || faces, chunks = {
-    litUserDeclarationVS: line(Object.entries(attributes).map(([n, t]) => attribute(n, t)), turned && attribute('vertex_normal', 'float32x3'), varyings, wgsl ? [...Object.entries(passed).map(([n, t]) => `var<private> V_${n}: ${TYPES[t][0]};`), 'var<private> BENT: vec3f;'] : 'vec3 BENT;', early.map((n) => reader(wgsl, n, false))),
+    litUserDeclarationVS: line(Object.entries(attributes).map(([n, t]) => attribute(n, t)), turned && attribute('vertex_normal', 'float32x3'), varyings, wgsl ? [...Object.entries(passed).map(([n, t]) => `var<private> V_${n}: ${TYPES[t][0]};`), 'var<private> islandBent: vec3f;'] : 'vec3 islandBent;', early.map((n) => reader(wgsl, n, false))),
     transformVS: `${worded(wgsl, 'vertex', it?.vertexHeader)}
 ${wgsl ? 'fn getPosition() -> vec4f' : 'vec4 getPosition()'} {
 dModelMatrix = getModelMatrix(); ${own('vec4<f32>', 'position', `${v4}(vertex_position.xyz, 1.0)`)} ${own('vec3<f32>', 'normal', turned ? 'vertex_normal' : `${v3}(0.0, 1.0, 0.0)`)}
 ${bends ? `{ ${flat ? own('vec2<f32>', 'uv', 'vertex_texCoord0') : ''}\n${worded(wgsl, 'vertex', it.vertex)}\n}` : ''}
-BENT = normal; ${fix('vec4<f32>', 'place', `dModelMatrix * ${v4}(position.xyz, 1.0)`)} dPositionW = place.xyz; return ${held('matrix_viewProjection')} * place;
+islandBent = normal; ${fix('vec4<f32>', 'place', `dModelMatrix * ${v4}(position.xyz, 1.0)`)} dPositionW = place.xyz; return ${held('matrix_viewProjection')} * place;
 }${turned ? `
 // Right also for what is not as wide as it is high.
-${wgsl ? 'fn islandNormal() -> vec3f { let m = mat3x3f(dModelMatrix[0].xyz, dModelMatrix[1].xyz, dModelMatrix[2].xyz);' : 'vec3 islandNormal() { mat3 m = mat3(dModelMatrix);'} return normalize(m * (BENT / ${v3}(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])))); }` : ''}
+${wgsl ? 'fn islandNormal() -> vec3f { let m = mat3x3f(dModelMatrix[0].xyz, dModelMatrix[1].xyz, dModelMatrix[2].xyz);' : 'vec3 islandNormal() { mat3 m = mat3(dModelMatrix);'} return normalize(m * (islandBent / ${v3}(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])))); }` : ''}
 ${wgsl ? 'fn getWorldPosition() -> vec3f' : 'vec3 getWorldPosition()'} { return dPositionW; }`,
     // The attribute is declared above, as shadows may need it too.
     normalCoreVS: '// See transformVS.\n',
@@ -123,9 +126,9 @@ litArgs_albedo = paint; litArgs_emission = islandShine; litArgs_worldNormal = tu
   }
 
   // The translated code has names of its own for some of the numbers of the moment.
-  const fields = Object.entries(it?.fields ?? {}), other = fields.filter(([n, { node, i }]) => i === undefined && SAME.has(node) && SAME.get(node) !== n).map(([n, { node }]) => [new RegExp(`\\b${n}\\b`, 'g'), SAME.get(node)]), same = (code) => other.reduce((text, [from, to]) => text.replace(from, to), code);
+  const fields = Object.entries(it?.fields ?? {}), other = [...[...LIVE].map(([node, n]) => [n, node]), ...fields.filter(([, { i }]) => i === undefined).map(([n, { node }]) => [n, node])].filter(([, node]) => SAME.has(node)).map(([n, node]) => [new RegExp(`\\b${n}\\b`, 'g'), SAME.get(node)]), same = (code) => other.reduce((text, [from, to]) => text.replace(from, to), code);
   for (const name of Object.keys(chunks)) chunks[name] = same(chunks[name]); front = same(front);
-  const numbers = { ...MOMENT, ...(lit && { islandRoughness: 'f32', islandMetalness: 'f32' }), ...Object.fromEntries((it?.used ?? []).map((n) => [n, 'f32'])), ...Object.fromEntries(fields.map(([n, { type }]) => [n, type])), ...light?.fields }, used = new Set();
+  const numbers = { ...MOMENT, ...(lit && { islandRoughness: 'f32', islandMetalness: 'f32' }), ...Object.fromEntries(fields.map(([n, { type }]) => [n, type])), ...light?.fields }, used = new Set();
   // Each stage says which numbers it reads. A name of the whole chunk `X.VS` belongs to the corners and one of `X.PS` to the fragments.
   for (const [stage, more] of [['VS', ''], ['PS', front]]) {
     const all = [...Object.entries(chunks).filter(([n]) => n.endsWith(stage)).map(([, code]) => code), more].join('\n'), here = Object.entries(numbers).filter(([n]) => new RegExp(`${wgsl ? '\\buniform\\.' : '\\b'}${n}\\b`).test(all)), name = `litUserDeclaration${stage}`;

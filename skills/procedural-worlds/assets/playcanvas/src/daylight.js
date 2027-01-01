@@ -13,9 +13,9 @@ function lightOf(app, name, shadowResolution) {
   app.root.addChild(entity); return Object.assign(entity, { box: new BoundingBox() });
 }
 
-/** One shadow map follows what is looked at. With `whole` another holds the whole island, for the shafts of light in the haze and for the sea; its light shines on nothing. */
-export function createSun(app, atmosphere, whole, mapSize) {
-  const near = lightOf(app, 'sun', mapSize), wide = whole ? lightOf(app, 'island sun', 2048) : null, colour = new Color(), turn = new THREE.Quaternion(), basis = new THREE.Matrix4(), aside = new THREE.Vector3(), aloft = new THREE.Vector3(), to = new THREE.Vector3(), back = new THREE.Vector3(), { light } = near, AXES = ['x', 'y', 'z'];
+/** One shadow map follows what is looked at. With `whole` another holds the whole island, for the shafts of light in the haze and for the sea; its light shines on nothing. `keep` takes what has to go again. */
+export function createSun(app, atmosphere, whole, mapSize, keep) {
+  const near = keep(lightOf(app, 'sun', mapSize)), wide = whole ? keep(lightOf(app, 'island sun', 2048)) : null, colour = new Color(), turn = new THREE.Quaternion(), basis = new THREE.Matrix4(), aside = new THREE.Vector3(), aloft = new THREE.Vector3(), to = new THREE.Vector3(), back = new THREE.Vector3(), { light } = near, AXES = ['x', 'y', 'z'];
   const startOf = () => new BoundingBox(new Vec3(), new Vec3(0.01, 0.01, 0.01)), first = startOf(), firstOfAll = startOf();
   /**
    * PlayCanvas takes a box in the world, and looks at it from the sun. So this one is as wide as `side` wants it from there, begins `before` metres in front of its middle and ends at least
@@ -41,19 +41,20 @@ export function createSun(app, atmosphere, whole, mapSize) {
       colour.set(math.clamp(c.r / most, 0, 1), math.clamp(c.g / most, 0, 1), math.clamp(c.b / most, 0, 1)).gamma(); const strong = (strength * most) / Math.PI; light.color = colour; light.intensity = strong >= 1 ? strong : strong ** (1 / 2.2);
       box(near, target, reach, 140, 180, first); if (wide) { box(wide, { x: 0, y: 0, z: 0 }, side, side * 1.5, side * 1.5, firstOfAll); wide.light.shadowUpdateMode = takes ? SHADOWUPDATE_REALTIME : SHADOWUPDATE_NONE; }
     },
-    dispose() { wide?.destroy(); near.destroy(); },
   };
 }
 
 /** The light from all around, which PlayCanvas takes as the atlas of the scene. */
-export function createDaylight(app, { coder, atmosphere, textures }) {
+export function createDaylight(app, { coder, atmosphere, textures, keep }) {
   const { scene, graphicsDevice: device } = app, surroundings = createSurroundings(atmosphere), around = createAround(surroundings, atmosphere), pass = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values);
-  const cube = createCube(device, pass, Object.fromEntries(pass.pictures.map((n) => [n, textures.of(details()[n.toLowerCase()])]))), { envAtlas, skyboxIntensity } = scene; const level = new THREE.Color(), under = new THREE.Color(); let madeFor = null, last = null, moved = 0;
+  const cube = createCube(device, pass, Object.fromEntries(pass.pictures.map((n) => [n, textures.of(details()[n.toLowerCase()])])), keep), { envAtlas, prefilteredCubemaps, skyboxIntensity } = scene; const level = new THREE.Color(), under = new THREE.Color(); let madeFor = null, last = null, moved = 0;
+  // With six cubemaps PlayCanvas has made the atlas by itself and takes it away as soon as there is another, so it has to make it again from those.
+  keep({ dispose() { if (madeFor === null) return; scene.envAtlas = null; Object.assign(scene, prefilteredCubemaps.length ? { prefilteredCubemaps } : { envAtlas }, { skyboxIntensity }); } });
   function make() {
     const { hour, ambient: strength } = atmosphere, strong = around.strong(); cube.make({ strength, level: surroundings.ground(0, level), under: surroundings.ground(1, under) }); scene.envAtlas = cube.atlas; scene.skyboxIntensity = 1; madeFor = hour; around.made(strong);
   }
   return {
-    around, make,
+    around, make, shader: cube.shader,
     /** Looks whether the light still fits the hour, and makes it again when it is time. `atOnce` when it has to be exact. */
     update(atOnce) {
       const { hour } = atmosphere, now = performance.now(); if (hour !== last) { last = hour; moved = now; }
@@ -61,6 +62,5 @@ export function createDaylight(app, { coder, atmosphere, textures }) {
       around.follow(); if (atOnce || apart(hour, madeFor) >= LONG || now - moved > REST || around.off) make();
     },
     isReady: () => madeFor !== null,
-    dispose() { Object.assign(scene, { envAtlas, skyboxIntensity }); cube.dispose(); },
   };
 }

@@ -9,6 +9,7 @@ import { details } from '@engine/render/detail.js';
 import { createFinish } from '@ports/finish.js';
 import { createKeeper } from '@ports/keep.js';
 import { fillWater, GRASS, watersOf } from '@ports/objects.js';
+import { createSight } from '@ports/sight.js';
 import { createDaylight, createSun } from './daylight.js';
 import { createFrame } from './frame.js';
 import { createMaterials } from './materials.js';
@@ -21,19 +22,20 @@ import { createThings } from './things.js';
  * reads it, and may come from the caller: move it, call `update`, and that of PlayCanvas follows.
  */
 export function createIsland(app, options) {
-  const { keep, dispose } = createKeeper();
-  try { return open(app, options, keep, dispose); } catch (error) { dispose(); throw error; }
+  const { keep, dispose } = createKeeper((thing) => (thing.destroy ? thing.destroy() : thing.dispose()));
+  try { return open(app, options, keep, dispose); } catch (error) { return dispose(error); }
 }
 
 function open(app, { coder, atmosphere, quality = 'high', width, height, camera: given = null }, keep, dispose) {
   const { graphicsDevice: device, scene } = app, Q = QUALITY[quality], samples = Q.samples || 1, camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   if (device.isWebGPU) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
-  // The shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app.
+  for (const name of ['camera', 'light']) if (!app.systems[name]) throw new Error(`The app needs the component system of PlayCanvas for each ${name}.`);
+  // With WebGL 2 the shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app. With WebGPU it ignores this.
   scene.clusteredLightingEnabled = false;
-  const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), viewer = new Entity('island camera', app); keep({ dispose: () => viewer.destroy() });
+  const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), viewer = keep(new Entity('island camera', app));
   viewer.addComponent('camera', { clearColor: new Color(0, 0, 0, 1), aspectRatioMode: ASPECT_MANUAL, frustumCulling: true }); app.root.addChild(viewer); const eye = viewer.camera;
-  const textures = keep(createTextures(device)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = keep(createSun(app, atmosphere, Boolean(Q.mist), Q.shadow));
-  const frame = keep(createFrame(app, { passes: finish.passes, camera, eye, sun, textures, Q })), daylight = keep(createDaylight(app, { coder, atmosphere, textures })), { lists } = frame;
+  const textures = keep(createTextures(device)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = createSun(app, atmosphere, Boolean(Q.mist), Q.shadow, keep);
+  const frame = createFrame(app, { passes: finish.passes, camera, eye, sun, textures, Q, keep }), daylight = createDaylight(app, { coder, atmosphere, textures, keep }), { lists } = frame;
   const shapes = keep(createShapes(device)), materials = keep(createMaterials(device, { coder, textures, seen: { camera, around: daylight.around, sees: frame.sees }, whole: Boolean(sun.wide), samples })), owners = [textures, shapes, materials];
   const maker = createThings(device, { camera, shapes, materials, mirror: Q.mirror, first: sun.first });
   sky.mesh.material.key = 'sky'; const skyOf = () => [shapes.of(sky.mesh.geometry), materials.of(sky.mesh.material, sky.mesh.geometry)];
@@ -63,10 +65,6 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
   /** Frees what the last world had and this one does not use. */
   function sweep() { for (const owner of owners) owner.sweep(); }
 
-  // What the engine shows is what is visible and in nothing that is not.
-  const SHOWN = Symbol('shown'); let turn = 0; const isShown = (o) => o[SHOWN] === turn;
-  function mark(o, everything) { if (!everything && !o.visible) return; o[SHOWN] = turn; for (let i = 0; i < o.children.length; i++) mark(o.children[i], everything); }
-
   // The picture that the sun has of the whole island is only taken again when the sun has moved, or when all shaders are ready: what had none yet is missing in those before.
   let stale = true, settled = false; const takenFrom = new THREE.Vector3();
   function takeWhole() {
@@ -74,22 +72,12 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     if (takes) takenFrom.copy(atmosphere.sunDirection); stale = false; return takes;
   }
 
-  const sight = new THREE.Frustum(), looking = new THREE.Matrix4(), away = new THREE.Vector3(), aside = new THREE.Vector3(), aloft = new THREE.Vector3();
+  // PlayCanvas takes the box of the shadows as wide as its corners reach, which is up to half as far again.
+  const sight = createSight({ camera, atmosphere, spare: 1.5 });
   /** Has the camera of PlayCanvas, and the sky around it, follow that of the engine. */
   function follow() {
     const { position: p, quaternion: q, fov, near, far, aspect } = camera; viewer.setPosition(p.x, p.y, p.z); viewer.setRotation(q.x, q.y, q.z, q.w); dome.node.setLocalPosition(p.x, p.y, p.z);
-    Object.assign(eye, { fov, nearClip: near, farClip: far, aspectRatio: aspect }); sight.setFromProjectionMatrix(looking.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  }
-  /** Brings every thing to this moment, and says which are in sight and which throw a shadow into the box around `target`. */
-  function sort(target, reach, everything, wholly) {
-    const d = atmosphere.sunDirection; aside.set(d.z, 0, -d.x).normalize(); aloft.crossVectors(d, aside);
-    const lies = (ball) => { if (wholly) return true; away.subVectors(ball.center, target); const edge = reach * 1.5 + ball.radius; return Math.abs(away.dot(aside)) < edge && Math.abs(away.dot(aloft)) < edge; };
-    for (const shadow of maker.shared.values()) { shadow.sync(isShown); shadow.shades = shadow.seen && lies(shadow.ball); }
-    for (const thing of things) {
-      const { o } = thing; thing.sync(isShown(o), everything ? 1 : 0); thing.far = 0; if (everything || !o.frustumCulled || !(thing.seen || thing.shades)) continue;
-      if (!thing.ball || thing.moves) { const own = o.isInstancedMesh || o.isSkinnedMesh ? o : o.geometry; if (!own.boundingSphere) continue; (thing.ball ??= new THREE.Sphere()).copy(own.boundingSphere).applyMatrix4(o.matrixWorld); }
-      const { ball } = thing; thing.seen &&= sight.intersectsSphere(ball); thing.shades &&= lies(ball); if (thing.seen) thing.far = Math.max(0, ball.center.distanceTo(camera.position) - ball.radius);
-    }
+    Object.assign(eye, { fov, nearClip: near, farClip: far, aspectRatio: aspect });
   }
   /** What is drawn, and in which order: what is near first, so that little is painted that something else then hides. What one can see through goes by the order of the engine. */
   function list(takes) {
@@ -114,25 +102,28 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
     update(seconds, { target, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
       camera.updateMatrixWorld(); daylight.update(everything); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
       const takes = takeWhole(); follow(); finish.update(target, view.lights, { indoors, passed, walking }); sun.update(target, reach, world.radius, takes);
-      turn++; mark(view.root, everything); if (view.whale) mark(view.whale.spray, everything);
-      sort(target, reach, everything, everything || takes); list(takes);
+      sight.sort(view, things, maker.shared.values(), { target, reach, everything, wholly: everything || takes }); list(takes);
     },
-    /** Hands the shaders the numbers of this moment. It has to come after the matrices of the shadows are known, and before the first surface is drawn. */
-    refresh() { materials.moment(); frame.refresh(); },
     /** Draws until all shaders are made and a whole picture is on the screen. `update` brings the island to the moment of each picture, and `check` may throw to stop it. */
     async settle(update, check = () => {}) {
       const late = performance.now() + 120000, rest = async () => { await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); };
       const ready = async () => { let waits = 0; while (device.getPrecompilePendingCount() > 0) { waits++; await rest(); device.precompileFrameEnd(); } return !waits; }, draw = () => { update(); app.render(); };
       // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there.
-      // No picture is drawn here, so nothing says `prerender`. The maps of the shadows are there once it has looked what is in sight.
-      update(); scene.once('cull:end', () => island.refresh()); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); await ready();
+      update(); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); await ready();
+      // PlayCanvas only tells the console when the graphics card refuses one, and goes on without what it was for.
+      device.wgpu?.pushErrorScope('validation'); let refused = null;
+      try { draw(); } finally { refused = (await device.wgpu?.popErrorScope())?.message; }
       for (let whole = 0; whole < 2;) { draw(); await rest(); whole = await ready() ? whole + 1 : 0; }
+      const broken = [daylight.shader, ...frame.passes.map((pass) => pass.made?.shader), ...materials.shaders()].find((shader) => shader?.failed); if (refused || broken) throw new Error(`The graphics card refused a shader: ${refused ?? broken.name}`);
       settled = true; stale = true;
-      // The game would stand still while the graphics card is busy with the first one.
-      draw(); await device.wgpu?.queue.onSubmittedWorkDone(); check();
+      // The game would stand still while the graphics card is busy with the first one. The map of the whole island is taken again in the wind of the game.
+      draw(); stale = true; await device.wgpu?.queue.onSubmittedWorkDone(); check();
     },
-    dispose,
+    dispose: () => dispose(),
   };
-  const before = scene.on('prerender', (component) => { if (component === eye) island.refresh(); }); keep({ dispose: () => before.off() });
+  // The shaders get the numbers of this moment twice: once it is known what is in sight, for the shadows, which are drawn first, and before the picture, as only the shadows settle from
+  // where the sun sees them.
+  const hand = () => { materials.moment(); frame.refresh(); };
+  for (const before of [scene.on('cull:end', hand), scene.on('prerender', (component) => { if (component === eye) hand(); })]) keep({ dispose: () => before.off() });
   island.resize(width, height); daylight.make(); return island;
 }

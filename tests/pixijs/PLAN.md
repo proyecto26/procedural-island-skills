@@ -22,7 +22,7 @@ Each ends with 1 when something is wrong. `npm run serve &` in `assets/pixijs` s
 
 | Tool | What it proves |
 |---|---|
-| `check.mjs [part/parts] [name …]` | The release check: 92 cases from a fixed list. 30 views in both APIs compare the *baked* bundle with three.js, each in a page of its own; 12 faults made on purpose must be found in both; six other seeds of each world must show. A case that is late or missing is a failure. It writes the result with the SHA-256 of the files it tested. |
+| `../check.mjs [part/parts] [name …]` | The release check: 92 cases from a fixed list. 30 views in both APIs compare the *baked* bundle with three.js, each in a page of its own; 12 faults made on purpose must be found in both; six other seeds of each world must show. A case that is late or missing is a failure. It writes the result with the SHA-256 of the files it tested. |
 | `play.mjs`, `life.mjs` | The app as a person uses it; fingers, sizes of the window, quality, and a graphics card that gives up: one new start with WebGL 2, never a second |
 | `leaks.mjs` | Ten rounds through the islands: objects and bytes on the graphics card and the heap are what they were after the second |
 | `speed.mjs` | Against three.js in short blocks that take turns, without the limit of the screen, and late frames at 60 Hz; also as the day goes on |

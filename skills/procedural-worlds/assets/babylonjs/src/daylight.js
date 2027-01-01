@@ -35,13 +35,13 @@ export function createSun(scene, atmosphere, whole) {
 export function createDaylight(scene, { coder, atmosphere, textures }) {
   const surroundings = createSurroundings(atmosphere), around = createAround(surroundings, atmosphere), pass = coder.pass('around', vec4(surroundings.along(property('vec3', 'PLACE')).rgb, 1), {}, surroundings.values);
   const cube = createCube(scene, pass, Object.fromEntries(pass.pictures.map((n) => [n, textures.of(details()[n.toLowerCase()])])));
-  let making = null, madeFor = null, gone = false, last = null, moved = 0;
+  const { environmentTexture: theirs } = scene; let own = null, making = null, madeFor = null, gone = false, last = null, moved = 0;
   const free = (made) => { made?.irradianceTexture?.dispose(); made?.dispose(); };
 
   /** Babylon.js looks at all materials again when it gets another texture. So the one in use stays and takes over what is in the new one; materials only have to bind it once more. */
   function use(made) {
-    const now = scene.environmentTexture; if (now?.name !== 'surroundings') { scene.environmentTexture = made; return; }
-    [now._texture, made._texture] = [made._texture, now._texture]; free(made);
+    if (!own) { scene.environmentTexture = own = made; return; }
+    [own._texture, made._texture] = [made._texture, own._texture]; free(made);
     for (const mesh of scene.meshes) for (const part of mesh.subMeshes ?? []) for (const wrapper of part._drawWrappers) if (wrapper) wrapper._forceRebindOnNextCall = true;
   }
   /** It is made beside the pictures, one at a time. */
@@ -61,6 +61,6 @@ export function createDaylight(scene, { coder, atmosphere, textures }) {
       return making;
     },
     isReady: () => madeFor !== null && !making && cube.isReady(),
-    dispose() { gone = true; free(scene.environmentTexture); scene.environmentTexture = null; cube.dispose(); },
+    dispose() { gone = true; if (own) { scene.environmentTexture = theirs; free(own); } cube.dispose(); },
   };
 }

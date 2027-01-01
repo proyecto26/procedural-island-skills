@@ -16,7 +16,7 @@ export function createShade(device, coder) {
   const mirrored = `{
     ${l1} rough = 1.0 - litArgs_gloss; ${l1} low = min(litArgs_gloss * litArgs_gloss, exp2(clamp(dot(litArgs_worldNormal, dViewDirW), 0.0, 1.0) * -9.28)) * litArgs_gloss - rough * 0.0275 + 0.0425;
     ${l1} partA = 1.04 - low * 1.04 - rough * 0.572; ${l1} partB = low * 1.04 + rough * 0.022 - 0.04; ${l1} left = 1.0 - partA - partB;
-    ${l3} f0 = litArgs_specularity; ${l3} once = f0 * partA + partB; ${l3} lost = ((1.0 - f0) * 0.047619 + f0) * left; MIRRORS = (once + once * lost / (1.0 - lost)) * ${held('aroundNow')};
+    ${l3} f0 = litArgs_specularity; ${l3} once = f0 * partA + partB; ${l3} lost = ((1.0 - f0) * 0.047619 + f0) * left; MIRRORS = (once + once * lost / (1.0 - lost)) * ${held('islandAround')};
     ${l1} bare = 0.04 * partA + partB; ${l1} gone = (0.96 * 0.047619 + 0.04) * left; dDiffuseLight = dDiffuseLight * (1.0 - bare - bare * gone / (1.0 - gone));
     SPARK = 1.0 + f0 * (1.0 / max(partA + partB, 0.01) - 1.0); }`;
   /** What comes of the light from around and, in rooms, in its place, by kind. */
@@ -29,11 +29,11 @@ export function createShade(device, coder) {
   };
   const ambient = wgsl ? 'dDiffuseLight = dDiffuseLight * litArgs_ambient;' : 'dDiffuseLight *= litArgs_ambient;', shaded = `shadow = mix(1.0, shadow, ${held('light{i}_shadowIntensity')});`;
   const backend = (kind) => changed('litForwardBackendPS', ['dDiffuseLight = dDiffuseLight * (1.0 - litArgs_specularity);', `${l3} dull = dDiffuseLight;\n${mirrored}`], ['#ifdef LIT_SEPARATE_AMBIENT', `${AROUND[kind] ?? ''}\n#ifdef LIT_SEPARATE_AMBIENT`],
-    [ambient, `dDiffuseLight *= ${held('aroundNow')};`], ['dReflection.rgb * getFresnel(', 'dReflection.rgb * getMirrored('].map((text) => (wgsl ? text : text.replace(' * ', ' *= '))),
+    [ambient, `dDiffuseLight *= ${held('islandAround')};`], ['dReflection.rgb * getFresnel(', 'dReflection.rgb * getMirrored('].map((text) => (wgsl ? text : text.replace(' * ', ' *= '))),
     // The atlas of PlayCanvas holds a roughness of 2/11 in each step, where its own shader takes 2/10.
     ['addReflection(dReflDirW, litArgs_gloss);', 'addReflection(dReflDirW, litArgs_gloss * 1.1 - 0.1);']);
   // The sun is the one light with a direction. What a game adds stays as it is.
-  const ahead = `dLightDirNormW = ${held('light{i}_direction')};`, sun = (kind) => changed('lightFunctionLightPS', [ahead, `${ahead} lightColor = lightColor * cloudAt(vPositionW, ${held('cloudsAir')});`], [shaded, `${shaded}
+  const ahead = `dLightDirNormW = ${held('light{i}_direction')};`, sun = (kind) => changed('lightFunctionLightPS', [ahead, `${ahead} lightColor = lightColor * cloudAt(vPositionW, ${held('islandClouds')});`], [shaded, `${shaded}
     ${kind === 'through' ? `#if LIGHT{i}TYPE == DIRECTIONAL
       dDiffuseLight += lightColor * ${v3}(1.10, 1.0, 0.42) * shadow * (max(dot(litArgs_worldNormal, dLightDirNormW), 0.0) * 0.45 + pow(max(dot(dViewDirW, dLightDirNormW), 0.0), 3.0) * 1.5);
     #endif` : ''}`]);

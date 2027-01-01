@@ -31,7 +31,7 @@ const busy = new WeakSet();
 export function createIsland(app, options) {
   const { renderer } = app; if (busy.has(renderer)) throw new Error('This renderer already shows an island: dispose of it first.');
   const { keep, dispose } = createKeeper(); busy.add(renderer); keep({ dispose: () => busy.delete(renderer) });
-  try { return open(app, options, keep, dispose); } catch (error) { dispose(); throw error; }
+  try { return open(app, options, keep, dispose); } catch (error) { return dispose(error); }
 }
 
 function open(app, { coder, atmosphere, quality = 'high', width, height, camera = new THREE.PerspectiveCamera(36, width / height, 0.3, 5500) }, keep, dispose) {

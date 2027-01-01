@@ -8,13 +8,14 @@ import { FrameGraphObjectRendererTask } from '@babylonjs/core/FrameGraph/Tasks/R
 import { FrameGraphShadowGeneratorTask } from '@babylonjs/core/FrameGraph/Tasks/Rendering/shadowGeneratorTask.js';
 import { uniform } from 'three/tsl';
 import { details } from '@engine/render/detail.js';
-import { behindOf, glowOf, HALF, IslandTask, RGBA } from './picture.js';
+import { glowOf } from '@ports/glow.js';
+import { behindOf, HALF, IslandTask, RGBA } from './picture.js';
 
 const HALF_SIZE = { part: 50 }, listOf = () => ({ meshes: [], particleSystems: [] });
 
-/** `passes` are those of ports/finish.js, `sun` and `eye` the lights and the camera of Babylon.js, and `Q` is one of QUALITY in the engine. */
-export function createFrame(scene, { passes, camera, eye, sun, textures: pictures, Q }) {
-  const wgsl = scene.getEngine().isWebGPU, graph = new FrameGraph(scene, false), { textureManager: textures } = graph, samples = Q.samples || 1;
+/** `passes` are those of ports/finish.js, `sun` and `eye` the lights and the camera of Babylon.js, and `Q` is one of QUALITY in the engine. `keep` takes what has to go again. */
+export function createFrame(scene, { passes, camera, eye, sun, textures: pictures, Q, keep }) {
+  const { frameGraph: theirs = null } = scene, wgsl = scene.getEngine().isWebGPU, graph = new FrameGraph(scene, false), { textureManager: textures } = graph, samples = Q.samples || 1; keep({ dispose() { scene.frameGraph = theirs; graph.dispose(); } });
   /** What each part of the picture draws. Filled anew for every picture. */
   const lists = { island: listOf(), water: listOf(), shadows: listOf(), whole: listOf() };
   const add = (task, options) => { graph.addTask(Object.assign(task, options)); return task; };
@@ -42,7 +43,7 @@ export function createFrame(scene, { passes, camera, eye, sun, textures: picture
   const Far = pass('mist', 'mist', { Depth, Detail: () => pictures.of(details().detail), ...(passes.mist.pictures.includes('Sun') && { Sun }) }, HALF_SIZE), Open = pass('ao', 'ao', { Color, Depth }, HALF_SIZE);
   const soften = (name, map) => pass(`${name} down`, 'down', { Color: pass(`${name} across`, 'across', { Color: map, Far }, HALF_SIZE), Far }, HALF_SIZE);
   const Mist = Q.mist ? soften('mist', Far) : Far, lit = pass('lit', 'light', { Color, Depth, Open: soften('ao', Open), Mist });
-  pass('final', 'final', { Color: Q.bloom ? glowOf(graph, lit, { strength: 0.077, radius: 0.6, threshold: 1 }) : lit, Mist }, { to: backbufferColorTextureHandle });
+  pass('final', 'final', { Color: Q.bloom ? glowOf(wgsl, (name, it, from, { part }) => add(new IslandTask(graph, name, it, from, { part: part * 100 })).outputTexture, lit, { strength: 0.077, radius: 0.6, threshold: 1 }) : lit, Mist }, { to: backbufferColorTextureHandle });
   scene.frameGraph = graph;
 
   return {
@@ -53,6 +54,5 @@ export function createFrame(scene, { passes, camera, eye, sun, textures: picture
     resize: () => graph.buildAsync(false),
     // Asked of the tasks, and not with `scene.isReady()`: that asks for the programs of the shadows as the camera would want them, and the next picture makes them anew.
     isReady: () => graph.tasks.every((task) => task.isReady()),
-    dispose() { scene.frameGraph = null; graph.dispose(); },
   };
 }

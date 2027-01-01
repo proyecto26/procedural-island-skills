@@ -16,6 +16,7 @@ import { details } from '@engine/render/detail.js';
 import { createFinish } from '@ports/finish.js';
 import { createKeeper } from '@ports/keep.js';
 import { fillWater, GRASS, watersOf } from '@ports/objects.js';
+import { createSight } from '@ports/sight.js';
 import { createDaylight, createSun } from './daylight.js';
 import { askFewer } from './fewer.js';
 import { createFrame } from './frame.js';
@@ -30,17 +31,17 @@ import { createThings } from './things.js';
  */
 export async function createIsland(scene, options) {
   const { keep, dispose } = createKeeper();
-  try { return await open(scene, options, keep, dispose); } catch (error) { dispose(); throw error; }
+  try { return await open(scene, options, keep, dispose); } catch (error) { return dispose(error); }
 }
 
 async function open(scene, { coder, atmosphere, quality = 'high', width, height, camera: given = null }, keep, dispose) {
   const engine = scene.getEngine(), wgsl = engine.isWebGPU, Q = QUALITY[quality], camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   if (wgsl) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
-  const { useRightHandedSystem, autoClear, skipPointerMovePicking } = scene; keep({ dispose: () => Object.assign(scene, { useRightHandedSystem, autoClear, skipPointerMovePicking }) });
+  const { useRightHandedSystem, autoClear, skipPointerMovePicking, activeCamera } = scene; keep({ dispose: () => Object.assign(scene, { useRightHandedSystem, autoClear, skipPointerMovePicking, activeCamera }) });
   Object.assign(scene, { useRightHandedSystem: true, autoClear: false, skipPointerMovePicking: true });
   const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), eye = keep(new FreeCamera('island', new Vector3(0, 0, 0), scene)); eye.fovMode = 0;
   const textures = keep(createTextures(scene)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = keep(createSun(scene, atmosphere, Boolean(Q.mist)));
-  const frame = keep(createFrame(scene, { passes: finish.passes, camera, eye, sun, textures, Q })), daylight = keep(createDaylight(scene, { coder, atmosphere, textures }));
+  const frame = createFrame(scene, { passes: finish.passes, camera, eye, sun, textures, Q, keep }), daylight = keep(createDaylight(scene, { coder, atmosphere, textures }));
   const seen = { camera, around: daylight.around, behind: frame.behind, sun: frame.sun, sees: frame.sees };
   const shapes = keep(createShapes(scene)), materials = keep(createMaterials(scene, { coder, textures, seen, whole: Boolean(frame.whole) })), owners = [textures, shapes, materials];
   const maker = createThings(scene, { camera, shapes, materials, samples: Q.samples, mirror: Q.mirror });
@@ -70,10 +71,6 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
   /** Frees what the last world had and this one does not use. */
   function sweep() { fewer.forget(); for (const owner of owners) owner.sweep(); }
 
-  // What the engine shows is what is visible and in nothing that is not.
-  const SHOWN = Symbol('shown'); let turn = 0; const isShown = (o) => o[SHOWN] === turn;
-  function mark(o, everything) { if (!everything && !o.visible) return; o[SHOWN] = turn; for (let i = 0; i < o.children.length; i++) mark(o.children[i], everything); }
-
   // The picture that the sun has of the whole island is only taken again when the sun has moved, or when all shaders are ready: what had none yet is missing in those before. It takes
   // three pictures until Babylon.js has used the new one.
   let stale = 3, settled = false; const takenFrom = new THREE.Vector3(), isReady = () => daylight.isReady() && frame.isReady();
@@ -83,24 +80,12 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
     whole.disabled = stale-- <= 0; return !whole.disabled;
   }
 
-  const looked = new THREE.Vector3(), sight = new THREE.Frustum(), looking = new THREE.Matrix4(), away = new THREE.Vector3(), aside = new THREE.Vector3(), aloft = new THREE.Vector3();
+  const looked = new THREE.Vector3(), sight = createSight({ camera, atmosphere });
   /** Has the camera of Babylon.js, and the sky around it, follow that of the engine. */
   function follow() {
     const { position: p, fov, near, far } = camera; eye.position.set(p.x, p.y, p.z); camera.getWorldDirection(looked).add(p);
     // Looking just along x, `setTarget` would push the camera aside.
     eye.setTarget(new Vector3(looked.x, looked.y, looked.z === p.z ? p.z + 1e-9 : looked.z)); eye.fov = THREE.MathUtils.degToRad(fov); eye.minZ = near; eye.maxZ = far; dome.position.copyFrom(eye.position);
-    sight.setFromProjectionMatrix(looking.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  }
-  /** Brings every thing to this moment, and says which are in sight and which throw a shadow into the box around `target`. */
-  function sort(target, reach, everything, wholly) {
-    const d = atmosphere.sunDirection; aside.set(d.z, 0, -d.x).normalize(); aloft.crossVectors(d, aside);
-    const lies = (ball) => { if (wholly) return true; away.subVectors(ball.center, target); const edge = reach + ball.radius; return Math.abs(away.dot(aside)) < edge && Math.abs(away.dot(aloft)) < edge; };
-    for (const shadow of maker.shared.values()) { shadow.sync(isShown); shadow.shades = shadow.seen && lies(shadow.ball); }
-    for (const thing of things) {
-      const { o } = thing; thing.sync(isShown(o), everything ? 1 : 0); if (everything || !o.frustumCulled || !(thing.seen || thing.shades)) continue;
-      if (!thing.ball || thing.moves) { const own = o.isInstancedMesh || o.isSkinnedMesh ? o : o.geometry; if (!own.boundingSphere) continue; (thing.ball ??= new THREE.Sphere()).copy(own.boundingSphere).applyMatrix4(o.matrixWorld); }
-      const { ball } = thing; thing.seen &&= sight.intersectsSphere(ball); thing.shades &&= lies(ball); if (thing.seen) thing.far = Math.max(0, ball.center.distanceTo(camera.position) - ball.radius);
-    }
   }
   /**
    * What is drawn, and in which order. Only what is seen goes into the lists: Babylon.js asks every mesh of a list several things, also those it then leaves out.
@@ -130,8 +115,7 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
     update(seconds, { target, reach, indoors = false, passed = 0, walking = false, everything = false } = {}) {
       camera.updateMatrixWorld(); const lit = daylight.update(everything); sky.update(seconds); water.update(seconds); view.update(seconds, camera, GRASS[quality]);
       follow(); finish.update(target, view.lights, { indoors, passed, walking }); sun.update(target, reach, world.radius);
-      turn++; mark(view.root, everything); if (view.whale) mark(view.whale.spray, everything);
-      const takes = takeWhole(); sort(target, reach, everything, everything || takes); list(takes); return lit;
+      const takes = takeWhole(); sight.sort(view, things, maker.shared.values(), { target, reach, everything, wholly: everything || takes }); list(takes); return lit;
     },
     /**
      * Calls `draw` until all shaders are made and a whole picture is on the screen. `check` may throw to stop it. Babylon.js would have WebGPU put its programs together one after the

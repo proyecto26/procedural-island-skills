@@ -18,8 +18,8 @@ export function createAround(surroundings, atmosphere) {
   return {
     /** What a surface multiplies the light from around with. */
     value: now, strong,
-    /** Takes note of how strong the light was for which the picture now in use was made. */
-    made(strength) { then.copy(strength); },
+    /** Takes note of how strong the light was for which the picture now in use was made: from now on there is only the difference to that one to make up for. */
+    made(strength) { then.copy(strength); this.follow(); },
     /** Brings `value` up to date. */
     follow() { strong(now).divide(then); },
     even() { now.set(1, 1, 1); },

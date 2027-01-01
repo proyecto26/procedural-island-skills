@@ -7,8 +7,8 @@ import { createAtmosphere } from '@engine/render/sky.js';
 import { createThree } from '@pixijs/bake/reference.js';
 import { stand } from '@pixijs/bake/spots.js';
 import { loadCodes } from '../codes.js';
+import { GRASS } from '../objects.js';
 
-const GRASS = { low: 0.35, medium: 0.7, high: 1 };
 /**
  * `own` is the name of the port and `start` starts its engine on a canvas: it gives `island`, which makes createIsland of the port, `draw` and `done`, which waits for the graphics card. `settle` is for a port that draws by itself until its
  * shaders are ready. What else it gives can be used in the
@@ -37,7 +37,8 @@ export async function trial(own, start) {
     const n = number('scan', 20); for (let i = 1; i <= n; i++) { const next = generateWorld(world.recipe, number('seed', 26) + i * 37), shown = buildWorld(next, { atmosphere }); shown.wind = 3; try { island.show(next, shown); island.update(seconds + i, { ...spot, passed: 60, everything: true }); } catch (e) { throw new Error(`seed ${next.seed}: ${e.message}`); } island.sweep(); shown.dispose(); if (i % 4 === 0) await pause(); }
     log(`${n} seeds shown`); window.DONE = true; return;
   }
-  log('shown', JSON.stringify(island.show(world, view))); await settle(island, () => island.update(lead ? seconds - lead / 30 : seconds, { ...spot, passed: 60 })); replay((s) => moment(s, 1 / 30));
+  // As in a game, all shaders are made first, also those of what only comes into sight later.
+  log('shown', JSON.stringify(island.show(world, view))); await settle(island, () => island.update(lead ? seconds - lead / 30 : seconds, { ...spot, passed: 60, everything: true })); replay((s) => moment(s, 1 / 30));
   for (let i = 0; i < 4; i++) { moment(seconds, 60); await pause(); } log('ready', JSON.stringify(island.counts)); draw();
   if (params.has('speed')) {
     // Both engines draw the same moments by turns, each picture from a place of its own, and the clock stops when the graphics card is done.
