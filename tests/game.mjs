@@ -30,12 +30,23 @@ const ENGINES = {
         scene.prefilteredCubemaps = sides; return () => sides.every((one, i) => scene.prefilteredCubemaps[i] === one) && Boolean(scene.envAtlas?.device && scene.envAtlas.impl);
       },
       trip() { const watch = scene.on('precull', () => { throw new Error('of the game'); }); return () => watch.off(); },
-      async more({ start, good, told, left }) {
-        const out = {}, { light } = app.systems; app.systems.light = undefined; out.nolight = await start(good).then(() => 'made', told); app.systems.light = light; left('no lights');
-        // The graphics card refuses one, which PlayCanvas itself only tells the console.
-        const refused = () => start({ ...good, 'pass:final': { ...good['pass:final'], body: `${good['pass:final'].body}\nnonsense;` } }).then((made) => { made.dispose(); return 'made'; }, told);
-        // Also the second time, when PlayCanvas knows it already.
-        out.refused = `${await refused()} ${await refused()}`; left('refused');
+      async more({ start, good, told, left, out: { left: wrong } }) {
+        const out = { left: wrong }, { light } = app.systems; app.systems.light = undefined; out.nolight = await start(good).then(() => 'made', told); app.systems.light = light; left('no lights');
+        // The graphics card refuses one, which PlayCanvas itself only tells the console. Also the second time, when PlayCanvas knows it already.
+        out.refused = []; for (const [name, part] of [['pass:final', 'body'], ['around', 'body'], ['surface:stone/', 'fragment'], ['sky', 'fragment']]) {
+          const codes = Object.fromEntries(Object.entries(good).map(([k, it]) => [k, k.startsWith(name) ? { ...it, [part]: `${it[part]}\nnonsense;` } : it]));
+          for (let i = 0; i < 2; i++) out.refused.push(`${name} ${await start(codes).then((made) => { made.dispose(); return 'made'; }, told)}`); left(`refused ${name}`);
+        }
+        // Who listens in the game may fail just when something is put into the app or taken out of it, and what went wrong first is what one is told.
+        for (const [who, what] of [[app.root, 'childinsert'], [scene.layers, 'add']]) {
+          const watch = who.on(what, () => { throw new Error('of the game'); }), said = await start(good).then((made) => { made.dispose(); return 'made'; }, told); watch.off(); if (said !== 'of the game') out.left.push(`${what}: ${said}`); left(what);
+        }
+        const watch = app.root.on('childremove', () => { throw new Error('of the game'); }); out.first = await start(good, 'nowhere').then(() => 'made', told); watch.off(); left('nowhere');
+        // Lights in clusters are only given up for an island that has all its shaders.
+        scene._clusteredLightingEnabled = true; await start({ ...good, 'pass:final': undefined }).then(() => {}, told); out.clusters = scene.clusteredLightingEnabled; await start(good).then((made) => made.dispose());
+        // The numbers that a game shares with its own shaders stay as they are, whatever they are called.
+        const names = [...new Set(Object.values(good).flatMap((it) => Object.keys(it?.fields ?? {})).flatMap((n) => [n, `${n}_0`]))]; for (const n of names) device.scope.resolve(n).setValue(12345);
+        const town = await start(good, 'town'); town.update(0.02); app.render(); out.wind = device.scope.resolve('islandWind').getValue(); town.dispose(); out.taken = names.filter((n) => device.scope.resolve(n).getValue() !== 12345); out.names = names.length;
         // The light from around is made again when the hour jumps, and then there is nothing left to make up for.
         const one = await start(good); one.hour = 22; one.update(0.02); app.render(); out.even = [...device.scope.resolve('islandAround').getValue()].map((n) => n.toFixed(3)).join(); one.dispose(); return out;
       },
@@ -46,7 +57,7 @@ const ENGINES = {
 const engine = process.env.ENGINE ?? 'playcanvas', { port, page: inPage } = ENGINES[engine], apis = process.argv[2] ? [process.argv[2]] : ['webgpu', 'webgl'], browser = await open(), wrong = [];
 
 async function play({ host, draw, drawn, stays, counts, held, light, trip, more }) {
-  const { createIslands } = window, { api } = window.islands, good = await (await fetch(`code-${api}.json`)).json(), out = { left: [] }, told = (e) => e.message.slice(0, 60), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { createIslands } = window, { api } = window.islands, good = await (await fetch(`code-${api}.json`)).json(), out = { api, left: [] }, told = (e) => e.message.slice(0, 60), wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const without = (begins) => Object.fromEntries(Object.entries(good).filter(([name]) => !name.startsWith(begins))), start = (code, recipe = 'alpine') => createIslands(host, { recipe, seed: 7, quality: 'low', codes: { [api]: code } });
   // Asked for more while one is prepared: the one it is at, and then the last.
   const first = window.islands.show('village', 9).then((w) => w.recipe, told); await wait(50);
@@ -62,7 +73,7 @@ async function play({ host, draw, drawn, stays, counts, held, light, trip, more 
   for (const name of ['pass:across', 'pass:final']) await fails(`${name} broken`, { ...good, [name]: { ...good[name], body: null } });
   await fails('a picture', good, 'alpine', trip());
   await fails('old', { ...good, format: 1 }); await fails('no file', 'no-such-file.json');
-  Object.assign(out, await more({ start, good, told, left })); out.grows = held().map((n, i) => n - empty[i]);
+  Object.assign(out, await more({ start, good, told, left, out })); out.grows = held().map((n, i) => n - empty[i]);
   // Another island fails in the place of one that is there, which leaves none, and the next is fine. Of these only the town has rooms of brick.
   window.islands = await start(without('surface:brick:room/')); const full = drawn(), refused = await window.islands.show('town', 7).then(() => 'made', told);
   // In between there is only the sky, and the game goes on.
@@ -80,9 +91,9 @@ await Promise.all(apis.map(async (api) => {
   await page.goto(`http://localhost:${port}/game.html?still=1&api=${api}&quality=low`); await page.waitForFunction(() => window.DONE, null, { timeout: 60000 }).catch(() => is('is not ready', false));
   const late = new Promise((r) => setTimeout(() => r({ late: true }), 240000)), got = await Promise.race([page.evaluate(`(${play})((${inPage.toString().replace(/^page/, 'function page')})())`), late]).catch((e) => ({ broke: e.message.slice(0, 400) })); console.log(api, JSON.stringify(got));
   if (got.late || got.broke) { is(got.broke ?? 'takes too long', false); return; }
-  is('several islands', got.many === 'village,alpine,alpine,alpine'); is('the things of the game', got.stays && got.box); for (const left of got.left) is(left, false);
+  is(`it draws with ${got.api}`, got.api === api); is('several islands', got.many === 'village,alpine,alpine,alpine'); is('the things of the game', got.stays && got.box); for (const left of got.left) is(left, false);
   for (const [name, said] of Object.entries(got.failed)) is(`${name} did not fail`, said !== 'made'); is('an old file', /another version/.test(got.failed.old)); is('a failing picture', got.failed['a picture'] === 'of the game');
   is('another in its place', /brick.*,alpine$/.test(got.replaced) && got.between === 'true,true,'); is('gone meanwhile', /disposed of/.test(got.gone)); is('once more', got.again === 'alpine'); is(`grows by ${got.grows}`, got.grows.every((n) => n <= 0));
-  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); is('a refused shader', got.refused.split('refused a shader').length === 3); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
+  if (engine === 'playcanvas') { is('no lights', /component system/.test(got.nolight)); for (const said of got.refused) is(said, /refused a shader/.test(said)); is(`told ${got.first}`, /No recipe/.test(got.first)); is('lights in clusters', got.clusters); is(`takes ${got.taken}`, got.names > 50 && !got.taken.length); is(`wind ${got.wind}`, got.wind === 1); is(`around ${got.even}`, got.even === '1.000,1.000,1.000'); }
 }));
 for (const w of new Set(wrong)) console.log('WRONG', w); await browser.close(); process.exit(wrong.length ? 1 : 0);

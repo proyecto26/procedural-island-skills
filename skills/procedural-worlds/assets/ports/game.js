@@ -6,6 +6,7 @@ import { blockedAt, walkAt } from '@engine/world/walk.js';
 import { buildWorld } from '@engine/world/build.js';
 import { whaleAt } from '@engine/world/whale.js';
 import { createWalker } from '@engine/walk.js';
+import { undo } from './keep.js';
 
 export const recipes = Object.keys(RECIPES);
 
@@ -26,13 +27,16 @@ function inTurn(device, work) {
 
 /**
  * The game's side of an island. `island` is what `createIsland` of the port made, and `canvas` takes the keys and fingers of who walks.
- * `settle(game, here)` of the port waits until all shaders are ready; `here` throws if the island was disposed of meanwhile.
+ * `settle(game, here, calm)` of the port waits until all shaders are ready; `here` throws if the island was disposed of meanwhile, and `calm` brings back the wind of the game, before a
+ * picture that somebody sees.
  * `device` is what several islands of a page share: the renderer. `own` are the things of the engine that the game may use, and `leave` is called when the island goes.
  */
 export async function createGame({ api, island, atmosphere, canvas, recipe, seed, wind, settle, own, device, leave = () => {} }) {
   const { camera } = island, target = camera.position.clone();
   let world = null, view = null, walker = null, seconds = 0, blowing = wind, latest = null, gone = false;
   const here = () => { if (gone) throw new Error('This island was disposed of.'); };
+  /** Takes everything back. `failed` is the error for which this is done, if there is one. */
+  const end = (failed) => { gone = true; undo([leave, () => walker?.dispose(), () => island.dispose(), () => view?.dispose()], failed); };
 
   async function grow(name, number) {
     here(); walker?.leave();
@@ -42,10 +46,11 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
       island.show(next, grown); view?.dispose(); world = next; view = grown; island.sweep();
       const { center: c } = world; game.look({ x: c.x + 60, y: c.y + 24, z: c.z + 45 }, { x: c.x, y: c.y + 5, z: c.z });
       // So nothing has to be made when the wind rises.
-      await settle(game, here); grown.wind = blowing; return world;
+      const calm = () => { grown.wind = blowing; }; await settle(game, here, calm); calm(); return world;
     } catch (error) {
       // Nothing is better than half an island. Who was disposed of has done all this.
-      if (!gone) { island.clear(); for (const made of new Set([view, grown])) made?.dispose(); world = null; view = null; } throw error;
+      if (gone) throw error; const halves = new Set([view, grown]); world = null; view = null;
+      return undo([() => island.clear(), ...[...halves].map((made) => () => made?.dispose())], error);
     }
   }
 
@@ -86,8 +91,8 @@ export async function createGame({ api, island, atmosphere, canvas, recipe, seed
       const reach = walking ? 24 : Math.min(Math.max(camera.position.distanceTo(target) * 0.9, 16), world.radius * 1.25);
       island.update(seconds, { target, reach, indoors: walking && walker.indoors, passed, walking, everything });
     },
-    dispose() { if (gone) return; gone = true; leave(); walker?.dispose(); try { island.dispose(); } finally { view?.dispose(); } },
+    dispose() { if (!gone) end(); },
   };
-  try { await game.show(recipe, seed); } catch (error) { game.dispose(); throw error; }
+  try { await game.show(recipe, seed); } catch (error) { return end(error); }
   return game;
 }

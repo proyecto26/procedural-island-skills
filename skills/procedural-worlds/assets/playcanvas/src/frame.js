@@ -11,7 +11,7 @@ export function createFrame(app, { passes, camera, eye, sun, textures: pictures,
   const layerOf = (name) => new Layer({ name, opaqueSortMode: SORTMODE_MANUAL, transparentSortMode: SORTMODE_MANUAL });
   /** What each part of the picture draws. Filled anew for every picture. What the game adds to the layers of PlayCanvas is drawn with the island. The last one only throws shadows. */
   const lists = { island: layerOf('island'), water: layerOf('island water'), whole: layerOf('island shadows') }, own = Object.values(lists), theirs = eye.layers.map((id) => layers.getLayerById(id)).filter(Boolean);
-  for (const layer of own) { layers.push(layer); gone(() => layers.remove(layer)); } eye.layers = [...eye.layers, ...own.map(({ id }) => id)];
+  for (const layer of own) { gone(() => layers.remove(layer)); layers.push(layer); } eye.layers = [...eye.layers, ...own.map(({ id }) => id)];
   const ids = [...theirs, lists.island, lists.water].map(({ id }) => id); sun.near.light.layers = ids; if (sun.wide) sun.wide.light.layers = [lists.whole.id];
 
   const Depth = keep(depthOf(device, samples)), light = targetOf(device, 'light', { depth: Depth, samples }), Color = keep(light.colorBuffer); keep(light);

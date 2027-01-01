@@ -89,7 +89,7 @@ node play.mjs "api=webgpu" game                              # the package alone
 - **Chrome on a Mac with an Apple M2 Max** is what it was made for and measured on. At high quality a picture takes 1.0 to 1.25 times as long as with three.js, 6 to 9 ms. Windows, Edge, Firefox, Safari, phones and tablets were not tried.
 - On the first visit the browser has to compile the shaders: 7.5 s until an island stands there (three.js 6.5 s with WebGPU, 9 s with WebGL 2). From the second visit on it is 3 to 4.5 s.
 - One island for each page: time, wind and night are shared by all that is on it.
-- With WebGL 2 the island turns `scene.clusteredLightingEnabled` off, and PlayCanvas cannot turn it on again in the same app, so keep the lights of the game few. With WebGPU it stays on.
+- With WebGL 2 the island turns `scene.clusteredLightingEnabled` off, and PlayCanvas cannot turn it on again in the same app, so keep the lights of the game few. A start that lacks something fails before that; one whose shaders the graphics card refuses fails after it. With WebGPU it stays on.
 - It sets `scene.envAtlas`, and its camera has `framePasses`. Post effects and `CameraFrame` of a game do not work with that camera. Screens with elements were not tried.
 - While the hour goes on, the light from all around is made again only every half hour of the island, or when the sky has changed by 8%. The island makes up for it in between, but the materials of the game do not.
 - The rest is as in [integration.md](integration.md): no caves, sound or gameplay.

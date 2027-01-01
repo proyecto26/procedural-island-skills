@@ -7,7 +7,7 @@ import { LIVE } from '@ports/codes.js';
 import { createStore } from '@ports/keep.js';
 import { idOf, isPlain, valueOf } from '@ports/objects.js';
 import { createShade } from './shade.js';
-import { createMoment, programOf, SAME, surfaceOf } from './surface.js';
+import { createMoment, named, programOf, SAME, surfaceOf } from './surface.js';
 
 /** How what one can see through is put over the picture: over it, or added to it. */
 const OVER = new BlendState(true, SUM, ALPHA, REST, SUM, ONE, REST), ADDED = new BlendState(true, SUM, ALPHA, ONE, SUM, NONE, ONE);
@@ -28,7 +28,7 @@ export function createMaterials(device, { coder, textures, seen, whole, samples 
     ...Object.fromEntries([...SAME].map(([node, name]) => [name, () => node.value])),
   };
   const moment = createMoment(device, ALWAYS);
-  const valuesOf = (it, more) => ({ ...ALWAYS, ...Object.fromEntries(Object.entries(it?.fields ?? {}).map(([n, field]) => [n, valueOf(field)])), ...more });
+  const valuesOf = (it, more = {}) => ({ ...ALWAYS, ...Object.fromEntries([...Object.entries(it?.fields ?? {}).map(([n, field]) => [n, valueOf(field)]), ...Object.entries(more)].map(([n, value]) => [named(n), value])) });
   const mapsOf = (it, program, source) => ({ ...Object.fromEntries(program.pictures.map((n) => [n, textures.of(it?.maps?.[n] ?? details()[n.toLowerCase()])])), ...(program.leaf && { Leaf: textures.of(source.map) }) });
   const codeOf = (id, source, geometry, options) => coder.surface(id, source, geometry, { live: LIVE, ...options }, source.userData?.values);
 

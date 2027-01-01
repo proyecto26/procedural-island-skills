@@ -30,8 +30,6 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
   const { graphicsDevice: device, scene } = app, Q = QUALITY[quality], samples = Q.samples || 1, camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   if (device.isWebGPU) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
   for (const name of ['camera', 'light']) if (!app.systems[name]) throw new Error(`The app needs the component system of PlayCanvas for each ${name}.`);
-  // With WebGL 2 the shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app. With WebGPU it ignores this.
-  scene.clusteredLightingEnabled = false;
   const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), viewer = keep(new Entity('island camera', app));
   viewer.addComponent('camera', { clearColor: new Color(0, 0, 0, 1), aspectRatioMode: ASPECT_MANUAL, frustumCulling: true }); app.root.addChild(viewer); const eye = viewer.camera;
   const textures = keep(createTextures(device)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = createSun(app, atmosphere, Boolean(Q.mist), Q.shadow, keep);
@@ -105,19 +103,22 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
       sight.sort(view, things, maker.shared.values(), { target, reach, everything, wholly: everything || takes }); list(takes);
     },
     /** Draws until all shaders are made and a whole picture is on the screen. `update` brings the island to the moment of each picture, and `check` may throw to stop it. */
-    async settle(update, check = () => {}) {
+    async settle(update, check = () => {}, calm = () => {}) {
       const late = performance.now() + 120000, rest = async () => { await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.'); };
       const ready = async () => { let waits = 0; while (device.getPrecompilePendingCount() > 0) { waits++; await rest(); device.precompileFrameEnd(); } return !waits; }, draw = () => { update(); app.render(); };
-      // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there.
-      update(); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); await ready();
-      // PlayCanvas only tells the console when the graphics card refuses one, and goes on without what it was for.
-      device.wgpu?.pushErrorScope('validation'); let refused = null;
-      try { draw(); } finally { refused = (await device.wgpu?.popErrorScope())?.message; }
+      // PlayCanvas only tells the console when the graphics card refuses a shader, and goes on without what it was for.
+      const refuse = (why) => { if (why) throw new Error(`The graphics card refused a shader: ${why}`); };
+      const heeded = async (work) => { device.wgpu?.pushErrorScope('validation'); let wrong; try { work(); } finally { wrong = device.wgpu?.popErrorScope(); } refuse((await wrong)?.message); };
+      // With WebGL 2 the shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app, and is only turned off
+      // when nothing else can be missing. With WebGPU it ignores this.
+      scene.clusteredLightingEnabled = false;
+      // All shaders are asked for at once, which the browser makes beside each other. One that is first met while drawing holds up everything until it is there. The light from around is
+      // already drawn here.
+      await heeded(() => { update(); app.precompileScene({ frustumCulling: true }); device.precompileFrameEnd(); }); await ready(); await heeded(draw);
       for (let whole = 0; whole < 2;) { draw(); await rest(); whole = await ready() ? whole + 1 : 0; }
-      const broken = [daylight.shader, ...frame.passes.map((pass) => pass.made?.shader), ...materials.shaders()].find((shader) => shader?.failed); if (refused || broken) throw new Error(`The graphics card refused a shader: ${refused ?? broken.name}`);
-      settled = true; stale = true;
-      // The game would stand still while the graphics card is busy with the first one. The map of the whole island is taken again in the wind of the game.
-      draw(); stale = true; await device.wgpu?.queue.onSubmittedWorkDone(); check();
+      const broken = [daylight.shader, ...frame.passes.map((pass) => pass.made?.shader), ...materials.shaders()].find((shader) => shader?.failed); refuse(broken?.name); settled = true; stale = true; calm();
+      // The game would stand still while the graphics card is busy with the first one.
+      draw(); await device.wgpu?.queue.onSubmittedWorkDone(); check();
     },
     dispose: () => dispose(),
   };
@@ -125,5 +126,5 @@ function open(app, { coder, atmosphere, quality = 'high', width, height, camera:
   // where the sun sees them.
   const hand = () => { materials.moment(); frame.refresh(); };
   for (const before of [scene.on('cull:end', hand), scene.on('prerender', (component) => { if (component === eye) hand(); })]) keep({ dispose: () => before.off() });
-  island.resize(width, height); daylight.make(); return island;
+  island.resize(width, height); return island;
 }

@@ -121,7 +121,7 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
      * Calls `draw` until all shaders are made and a whole picture is on the screen. `check` may throw to stop it. Babylon.js would have WebGPU put its programs together one after the
      * other, at the first draw of each: the first visit then takes three times as long.
      */
-    async settle(draw, check = () => {}) {
+    async settle(draw, check = () => {}, calm = () => {}) {
       const late = performance.now() + 120000, before = engine.asynchronousPipelineCreation, waits = () => wgsl && engine._cacheRenderPipeline.numAwaitedPipelines > 0, rest = async () => {
         await new Promise((r) => setTimeout(r, 16)); check(); if (performance.now() > late) throw new Error('The shaders were not ready within two minutes.');
       };
@@ -130,7 +130,7 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
         // Nothing is drawn while programs are made, which would only slow them down. A mesh that had to wait is drawn again two pictures later.
         for (let whole = 0; whole < (wgsl ? 3 : 1);) { draw(); await rest(); const waited = waits(); while (waits()) await rest(); whole = waited || !isReady() ? 0 : whole + 1; }
       } finally { if (wgsl) engine.asynchronousPipelineCreation = before; }
-      settled = true; stale = 3;
+      settled = true; stale = 3; calm();
       // The game would stand still while the graphics card is busy with the first one.
       draw(); await engine._device?.queue.onSubmittedWorkDone(); check();
     },

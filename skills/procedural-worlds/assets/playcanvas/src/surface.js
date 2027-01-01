@@ -9,6 +9,8 @@ import { attributeOf } from './shapes.js';
 export const TYPES = { f32: ['f32', 'float'], i32: ['i32', 'int'], 'vec2<f32>': ['vec2f', 'vec2'], 'vec3<f32>': ['vec3f', 'vec3'], 'vec4<f32>': ['vec4f', 'vec4'], 'mat4x4<f32>': ['mat4x4f', 'mat4'], float32: ['f32', 'float'], float32x2: ['vec2f', 'vec2'], float32x3: ['vec3f', 'vec3'], float32x4: ['vec4f', 'vec4'] };
 /** A number that the shader is given. */
 export const numberOf = (wgsl, name, type, size) => (wgsl ? `uniform ${name}: ${size ? `array<vec4f, ${size}>` : TYPES[type][0]};` : `uniform highp ${TYPES[type][1]} ${name}${size ? `[${size}]` : ''};`);
+/** What a number of the engine is called in PlayCanvas, which keeps those of all shaders in one place: one of a game with the same name would be overwritten. */
+export const named = (n) => (n.startsWith('island') ? n : `island_${n}`);
 /** A value of the engine as PlayCanvas takes it: a number, or a list of them, which is written into `to`. */
 export function plainOf(v, to) {
   if (typeof v === 'number') return v; if (v.elements) return v.elements; if (Array.isArray(v) && typeof v[0] === 'number') return v;
@@ -60,8 +62,7 @@ const worded = (wgsl, part, code = '') => {
 };
 
 /**
- * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. PlayCanvas finds these by their name alone, so each is set once in a picture. All
- * names begin with `island`, as the shaders of a game look theirs up in the same place.
+ * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. PlayCanvas finds these by their name alone, so each is set once in a picture.
  */
 const MOMENT = { islandEye: 'vec3<f32>', islandView: 'mat4x4<f32>', islandLens: 'mat4x4<f32>', islandSunSees: 'mat4x4<f32>', islandAround: 'vec3<f32>', islandClouds: 'vec3<f32>', islandClock: 'f32', islandDark: 'f32', islandThin: 'f32', islandInside: 'f32', islandWind: 'f32' };
 export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, `island${(LIVE.get(node) ?? k).slice(1)}`]));
@@ -125,10 +126,10 @@ litArgs_albedo = paint; litArgs_emission = islandShine; litArgs_worldNormal = tu
     Object.assign(chunks, light?.chunks, { outputAlphaPS: '// See outputPS.\n', outputPS: wgsl ? `output.color = vec4f(max(output.color.rgb, vec3f(0.0)), ${blend || mark === 'alpha' ? 'litArgs_opacity' : mark});` : `gl_FragColor = vec4(max(gl_FragColor.rgb, vec3(0.0)), ${blend || mark === 'alpha' ? 'litArgs_opacity' : mark});` });
   }
 
-  // The translated code has names of its own for some of the numbers of the moment.
-  const fields = Object.entries(it?.fields ?? {}), other = [...[...LIVE].map(([node, n]) => [n, node]), ...fields.filter(([, { i }]) => i === undefined).map(([n, { node }]) => [n, node])].filter(([, node]) => SAME.has(node)).map(([n, node]) => [new RegExp(`\\b${n}\\b`, 'g'), SAME.get(node)]), same = (code) => other.reduce((text, [from, to]) => text.replace(from, to), code);
+  // The translated code has names of its own for some of the numbers of the moment, and the others get those of `named`.
+  const fields = Object.entries(it?.fields ?? {}), others = { ...Object.fromEntries(fields.map(([n, { type }]) => [n, type])), ...light?.fields }, other = [...[...[...LIVE].map(([node, n]) => [n, node]), ...fields.filter(([, { i }]) => i === undefined).map(([n, { node }]) => [n, node])].filter(([, node]) => SAME.has(node)).map(([n, node]) => [n, SAME.get(node)]), ...Object.keys(others).map((n) => [n, named(n)])].map(([n, to]) => [new RegExp(`\\b${n}\\b`, 'g'), to]), same = (code) => other.reduce((text, [from, to]) => text.replace(from, to), code);
   for (const name of Object.keys(chunks)) chunks[name] = same(chunks[name]); front = same(front);
-  const numbers = { ...MOMENT, ...(lit && { islandRoughness: 'f32', islandMetalness: 'f32' }), ...Object.fromEntries(fields.map(([n, { type }]) => [n, type])), ...light?.fields }, used = new Set();
+  const numbers = { ...MOMENT, ...(lit && { islandRoughness: 'f32', islandMetalness: 'f32' }), ...Object.fromEntries(Object.entries(others).map(([n, type]) => [named(n), type])) }, used = new Set();
   // Each stage says which numbers it reads. A name of the whole chunk `X.VS` belongs to the corners and one of `X.PS` to the fragments.
   for (const [stage, more] of [['VS', ''], ['PS', front]]) {
     const all = [...Object.entries(chunks).filter(([n]) => n.endsWith(stage)).map(([, code]) => code), more].join('\n'), here = Object.entries(numbers).filter(([n]) => new RegExp(`${wgsl ? '\\buniform\\.' : '\\b'}${n}\\b`).test(all)), name = `litUserDeclaration${stage}`;
@@ -150,7 +151,7 @@ class Surface extends LitMaterial {
 class Unlit extends Surface {
   getShaderVariant(params) { return super.getShaderVariant({ ...params, scene: Object.create(params.scene, { clusteredLightingEnabled: { value: true } }) }); }
 }
-/** A material of PlayCanvas with such a code in it. `values` gives each number that it reads, by its name. */
+/** A material of PlayCanvas with such a code in it. `values` gives each number that it reads, by its name from `named`. */
 export function surfaceOf(wgsl, name, program, values, pictures) {
   const { chunks, front, lit, uniforms } = program, material = lit ? new Surface() : new Unlit(), language = wgsl ? 'wgsl' : 'glsl';
   Object.assign(material, { name, [wgsl ? 'shaderChunkWGSL' : 'shaderChunkGLSL']: front, usedUvs: [false], useLighting: lit, useSkybox: lit, hasSpecular: lit, hasMetalness: lit, useFog: false, useTonemap: false });

@@ -3,7 +3,7 @@
 import { ADDRESS_CLAMP_TO_EDGE, DEPTHRESOLVE_SAMPLE0, FILTER_LINEAR, FILTER_NEAREST, PIXELFORMAT_DEPTH, PIXELFORMAT_R32F, PIXELFORMAT_RGBA16F, RenderPassShaderQuad, RenderTarget, SEMANTIC_POSITION, ShaderUtils, Texture } from 'playcanvas';
 import { GLOWS } from '@ports/glow.js';
 import { inside } from '@ports/light.js';
-import { numberOf, plainOf, SUN } from './surface.js';
+import { named, numberOf, plainOf, SUN } from './surface.js';
 
 /** Pictures that were drawn here begin at the bottom with WebGL, and the translated code counts from the top, as WebGPU does. Those of the engine are as they were handed over. */
 const DRAWN = new Set(['Color', 'Open', 'Mist', 'Far', ...GLOWS]);
@@ -20,9 +20,8 @@ const see = (wgsl, n, loose) => {
 };
 /** A translated pass as a shader. `end` has the last word on RESULT, `given` are lines that come first, and `numbers` what those read, with their types. `fill` hands over what the pass reads. */
 export function shaderOf(device, name, it, { end = '', given = '', numbers = {}, loose = false } = {}) {
-  // The numbers of a pass begin with `island` here, as the shaders of a game look theirs up in the same place.
-  const wgsl = device.isWebGPU, words = (code) => own.reduce((text, [n]) => text.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), wgsl ? `uniform.island_${n}` : `island_${n}`), code).replace(/\b(?:fx\.)?uTarget\b/g, 'TARGET').replace(/\b(?:input\.position|gl_FragCoord)\b/g, 'PIXEL').replace(/rowOf\(\s*(PIXEL\.y \/ TARGET\.y)\s*\)/g, '($1)');
-  const own = Object.entries(it.fields).filter(([n]) => n !== 'uTarget'), fields = own.map(([n, field]) => [`island_${n}`, field]), pictures = [...new Set([...(it.pictures.includes('Mark') ? ['Color'] : []), ...it.pictures])];
+  const wgsl = device.isWebGPU, words = (code) => own.reduce((text, [n]) => text.replace(new RegExp(`\\b(?:fx\\.)?${n}\\b`, 'g'), wgsl ? `uniform.${named(n)}` : named(n)), code).replace(/\b(?:fx\.)?uTarget\b/g, 'TARGET').replace(/\b(?:input\.position|gl_FragCoord)\b/g, 'PIXEL').replace(/rowOf\(\s*(PIXEL\.y \/ TARGET\.y)\s*\)/g, '($1)');
+  const own = Object.entries(it.fields).filter(([n]) => n !== 'uTarget'), fields = own.map(([n, field]) => [named(n), field]), pictures = [...new Set([...(it.pictures.includes('Mark') ? ['Color'] : []), ...it.pictures])];
   const heads = [numberOf(wgsl, 'islandExtent', 'vec2<f32>'), ...fields.map(([n, { type, size }]) => numberOf(wgsl, n, type, size)), ...Object.entries(numbers).map(([n, type]) => numberOf(wgsl, n, type)), ...pictures.map((n) => see(wgsl, n, loose))].join('\n'), body = inside(words(it.body), given);
   const code = wgsl ? `varying vUv0: vec2f;\n${heads}\nvar<private> PIXEL: vec4f;\nvar<private> TARGET: vec2f;\n${words(it.code)}\n@fragment\nfn fragmentMain(input: FragmentInput) -> FragmentOutput {\nvar output: FragmentOutput;\nTARGET = uniform.islandExtent; PIXEL = vec4f(input.vUv0.x * TARGET.x, (1.0 - input.vUv0.y) * TARGET.y, 0.0, 1.0);\n${body}\n${end}\noutput.color = RESULT;\nreturn output;\n}`
     : `varying vec2 vUv0;\n${heads}\nvec4 PIXEL;\nvec2 TARGET;\nfloat rowOf(float y) { return y; }\n${words(it.code)}\nvoid main(void) {\nTARGET = islandExtent; PIXEL = vec4(vUv0.x * TARGET.x, (1.0 - vUv0.y) * TARGET.y, 0.0, 1.0);\n${body}\n${end}\ngl_FragColor = RESULT;\n}`;

@@ -8,14 +8,14 @@ import { apart, createAround, LONG, REST } from '@ports/around.js';
 import { createCube } from './cube.js';
 
 /** The sun is looked up a little way out from the surface, as three.js does with its normalBias of 0.04. */
-function lightOf(app, name, shadowResolution) {
-  const entity = new Entity(name, app); entity.addComponent('light', { type: 'directional', castShadows: true, shadowType: SHADOW_PCF3_32F, shadowResolution, shadowDistance: 1e6, shadowBias: 0, normalOffsetBias: 0.04, numCascades: 1 });
+function lightOf(app, name, shadowResolution, keep) {
+  const entity = keep(new Entity(name, app)); entity.addComponent('light', { type: 'directional', castShadows: true, shadowType: SHADOW_PCF3_32F, shadowResolution, shadowDistance: 1e6, shadowBias: 0, normalOffsetBias: 0.04, numCascades: 1 });
   app.root.addChild(entity); return Object.assign(entity, { box: new BoundingBox() });
 }
 
 /** One shadow map follows what is looked at. With `whole` another holds the whole island, for the shafts of light in the haze and for the sea; its light shines on nothing. `keep` takes what has to go again. */
 export function createSun(app, atmosphere, whole, mapSize, keep) {
-  const near = keep(lightOf(app, 'sun', mapSize)), wide = whole ? keep(lightOf(app, 'island sun', 2048)) : null, colour = new Color(), turn = new THREE.Quaternion(), basis = new THREE.Matrix4(), aside = new THREE.Vector3(), aloft = new THREE.Vector3(), to = new THREE.Vector3(), back = new THREE.Vector3(), { light } = near, AXES = ['x', 'y', 'z'];
+  const near = lightOf(app, 'sun', mapSize, keep), wide = whole ? lightOf(app, 'island sun', 2048, keep) : null, colour = new Color(), turn = new THREE.Quaternion(), basis = new THREE.Matrix4(), aside = new THREE.Vector3(), aloft = new THREE.Vector3(), to = new THREE.Vector3(), back = new THREE.Vector3(), { light } = near, AXES = ['x', 'y', 'z'];
   const startOf = () => new BoundingBox(new Vec3(), new Vec3(0.01, 0.01, 0.01)), first = startOf(), firstOfAll = startOf();
   /**
    * PlayCanvas takes a box in the world, and looks at it from the sun. So this one is as wide as `side` wants it from there, begins `before` metres in front of its middle and ends at least
@@ -54,12 +54,12 @@ export function createDaylight(app, { coder, atmosphere, textures, keep }) {
     const { hour, ambient: strength } = atmosphere, strong = around.strong(); cube.make({ strength, level: surroundings.ground(0, level), under: surroundings.ground(1, under) }); scene.envAtlas = cube.atlas; scene.skyboxIntensity = 1; madeFor = hour; around.made(strong);
   }
   return {
-    around, make, shader: cube.shader,
-    /** Looks whether the light still fits the hour, and makes it again when it is time. `atOnce` when it has to be exact. */
+    around, shader: cube.shader,
+    /** Makes the light, the first time and whenever it does not fit the hour any more and it is time. `atOnce` when it has to be exact. */
     update(atOnce) {
       const { hour } = atmosphere, now = performance.now(); if (hour !== last) { last = hour; moved = now; }
       if (hour === madeFor) { around.even(); return; }
-      around.follow(); if (atOnce || apart(hour, madeFor) >= LONG || now - moved > REST || around.off) make();
+      around.follow(); if (madeFor === null || atOnce || apart(hour, madeFor) >= LONG || now - moved > REST || around.off) make();
     },
     isReady: () => madeFor !== null,
   };
