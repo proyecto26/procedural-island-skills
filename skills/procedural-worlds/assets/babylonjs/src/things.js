@@ -6,7 +6,7 @@ import { Bone } from '@babylonjs/core/Bones/bone.js';
 import { Skeleton } from '@babylonjs/core/Bones/skeleton.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { createKeeper } from '@ports/keep.js';
-import { idOfPuffs, kindOf, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
+import { idOfPuffs, kindOf, mayCast, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
 import { sharesShadow } from './materials.js';
 import { attributeOf } from './shapes.js';
 
@@ -33,7 +33,7 @@ export function createThings(scene, { camera, shapes, materials, samples, mirror
   /** One thing or many copies of it: a mesh for the picture and, if it throws a shadow, another in a simpler shape for that. */
   function solid(o) {
     const copies = Boolean(o.isInstancedMesh), ball = copies ? o : o.geometry; if (!ball.boundingSphere) ball.computeBoundingSphere();
-    const made = materials.of(o.material, o.geometry, { copies }), casts = o.castShadow || (copies && o.name.includes('|')), joins = casts && copies && sharesShadow(o);
+    const made = materials.of(o.material, o.geometry, { copies }), casts = mayCast(o), joins = casts && copies && sharesShadow(o);
     let shape = shapes.of(o.geometry), drawn = o.geometry, last = rangesOf(o, camera);
     const mesh = meshOf(o.name || 'thing', shape, made.material, last.picture), dark = casts && !joins ? meshOf(`${o.name} shadow`, shape, materials.casterOf(o.material, o.geometry, copies), last.shadow ?? last.picture) : null;
     const meshes = dark ? [mesh, dark] : [mesh], place = Matrix.FromArray(o.matrixWorld.elements), follow = copies ? copiesOf(o, meshes) : null;

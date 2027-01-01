@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { BUFFER_DYNAMIC, GraphNode, Mat4, SEMANTIC_ATTR11, SEMANTIC_ATTR12, SEMANTIC_ATTR14, SEMANTIC_ATTR15, SEMANTIC_TEXCOORD5, Skin, SkinInstance, TYPE_FLOAT32, VertexBuffer, VertexFormat } from 'playcanvas';
 import { createKeeper } from '@ports/keep.js';
-import { idOfPuffs, kindOf, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
+import { idOfPuffs, kindOf, mayCast, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
 import { sharesShadow } from './materials.js';
 import { formatOf, interleaved } from './shapes.js';
 
@@ -34,7 +34,7 @@ export function createThings(device, { camera, shapes, materials, mirror, first 
   /** One thing or many copies of it: a mesh for the picture and, if it throws a shadow, another in a simpler shape for that. */
   function solid(o) {
     const copies = Boolean(o.isInstancedMesh), ball = copies ? o : o.geometry; if (!ball.boundingSphere) ball.computeBoundingSphere();
-    const material = materials.of(o.material, o.geometry, { copies }), casts = o.castShadow || (copies && o.name.includes('|')), joins = casts && copies && sharesShadow(o), node = nodeOf(o);
+    const material = materials.of(o.material, o.geometry, { copies }), casts = mayCast(o), joins = casts && copies && sharesShadow(o), node = nodeOf(o);
     let shape = shapes.of(o.geometry), drawn = o.geometry, last = rangesOf(o, camera);
     const mesh = meshOf(o.name || 'thing', shape, material, last.picture, node), dark = casts && !joins ? darkOf(`${o.name} shadow`, shape, materials.casterOf(o.material, o.geometry, copies), last.shadow ?? last.picture, node) : null;
     const meshes = dark ? [mesh, dark] : [mesh], follow = copies ? copiesOf(o, meshes) : null; if (joins) join(o, shape, last.picture);

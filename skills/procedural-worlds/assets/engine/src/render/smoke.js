@@ -35,8 +35,9 @@ export function createSmoke(places, atmosphere) {
   return { mesh: drawn('smoke', places, squares(places, PUFFS), material), update() { uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient; } };
 }
 
-/** Flames of open fires: tongues that lick upwards, white at the root and red at their tips. */
-export function createFlames(places) {
+let burning = null;
+/** What all fires are made of. */
+function fire() {
   const { uTime } = SHARED, material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), corner = vec2(positionGeometry.x, positionGeometry.y.mul(0.5).add(0.5)), at = varying(corner);
   const upright = Fn(() => {
     const a = order.x.mul(6.2832), tall = fract(order.y.mul(3.7)).mul(0.4).add(0.72), root = source.add(vec3(cos(a), 0, sin(a)).mul(0.11).mul(order.z)).toVar(), side = normalize(cross(vec3(0, 1, 0), cameraPosition.sub(root)));
@@ -49,5 +50,8 @@ export function createFlames(places) {
     Discard(heat.lessThan(0.02));
     return vec4(mix(mix(vec3(0.9, 0.08, 0.01), vec3(2.6, 0.72, 0.08), smoothstep(0.05, 0.45, heat)), vec3(3.4, 2.1, 0.75), smoothstep(0.45, 1, heat)), smoothstep(0.02, 0.30, heat).mul(0.75));
   })();
-  return drawn('flames', places, squares(places, FLAMES), material);
+  material.userData.shared = true; return material;
 }
+/** Flames of open fires: tongues that lick upwards, white at the root and red at their tips. */
+export const createFlames = (places) => drawn('flames', places, squares(places, FLAMES), burning ??= fire());
+export function disposeFlames() { burning?.dispose(); burning = null; }

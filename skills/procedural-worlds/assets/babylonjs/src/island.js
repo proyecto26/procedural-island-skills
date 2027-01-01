@@ -93,8 +93,8 @@ async function open(scene, { coder, atmosphere, quality = 'high', width, height,
    */
   function list(takes) {
     const { island, water: wet, shadows, whole } = frame.lists, { others } = fewer, seenNow = things.filter((thing) => thing.seen), dry = seenNow.filter((thing) => !thing.wet);
-    // What is near first, so that little is painted that something else then hides; the sky last.
-    island.meshes = [...others, ...dry.sort((a, b) => (a.far ?? 0) - (b.far ?? 0)).map((thing) => thing.mesh), dome]; wet.meshes = seenNow.filter((thing) => thing.wet).map((thing) => thing.mesh);
+    // Babylon.js puts solid things in an order of its own, by their materials. Near first and the sky last was not faster.
+    island.meshes = [...others, ...dry.map((thing) => thing.mesh), dome]; wet.meshes = seenNow.filter((thing) => thing.wet).map((thing) => thing.mesh);
     const mine = throwers.filter((thing) => thing.shades), theirs = others.filter((m) => m.metadata?.castsShadow !== false), darkOf = (thing) => thing.dark ?? thing.mesh; shadows.meshes = [...theirs, ...mine.map(darkOf)];
     // Only what stays where it is, as this one is seldom taken again: not the whale, and nothing of the game. Doors are in it as they were when it was taken.
     if (takes) whole.meshes = mine.filter((thing) => !thing.moves).map(darkOf);

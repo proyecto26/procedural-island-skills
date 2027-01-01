@@ -47,13 +47,12 @@ export function createHorizon(atmosphere, seed = 1) {
     const direct = max(dot(n, uSunDir), 0).mul(cloudShade(positionWorld));
     return vec4(c.mul(uSunColor.mul(uStrength).mul(direct).mul(0.32).add(mix(uGlow.mul(0.35), uSkyTop, n.y.mul(0.5).add(0.5)).mul(uAmbient).mul(0.8))), 1);
   })();
-  const r = stream(seed, 'horizon'), spots = shapes.map(() => []), open = r.range(0, 6.283), at = new THREE.Object3D();
-  const put = (detail, angle, far, wide, tall) => { const shape = r.int(0, SHAPES.length - 1) * 3 + detail; at.position.set(Math.cos(angle) * far, -0.5, Math.sin(angle) * far); at.rotation.y = r.range(0, 6.283); at.scale.set(wide, tall, wide * r.range(0.75, 1.1)); at.updateMatrix(); spots[shape].push(at.matrix.clone()); };
-  // Two ranges, one behind the other, that leave part of the sea open; and a few low islands nearer by.
+  const r = stream(seed, 'horizon'), group = new THREE.Group(), open = r.range(0, 6.283), at = new THREE.Object3D();
+  const put = (detail, angle, far, wide, tall) => { const shape = r.int(0, SHAPES.length - 1) * 3 + detail; at.position.set(Math.cos(angle) * far, -0.5, Math.sin(angle) * far); at.rotation.y = r.range(0, 6.283); at.scale.set(wide, tall, wide * r.range(0.75, 1.1)); at.updateMatrix(); const mesh = new THREE.InstancedMesh(shapes[shape], material, 1); mesh.setMatrixAt(0, at.matrix); mesh.name = 'horizon'; mesh.renderOrder = 2; group.add(mesh); };
+  group.name = 'horizon';
+  // Each is a mesh of its own, so that those behind one's back are not drawn. Two ranges, one behind the other, that leave part of the sea open; and a few low islands nearer by.
   for (let i = 0; i < 9; i++) { const a = open + 0.55 + (i / 9) * 5.2 + r.around(0.2); put(0, a, r.range(900, 1250), r.range(560, 820), r.range(120, 215)); }
   for (let i = 0; i < 8; i++) { const a = open + 0.25 + (i / 8) * 5.8 + r.around(0.25); put(1, a, r.range(1700, 2300), r.range(900, 1300), r.range(210, 330)); }
   for (let i = 0; i < 6; i++) put(2, open + (i / 6) * 6.283 + r.around(0.4), r.range(330, 560), r.range(50, 120), r.range(9, 24));
-  const group = new THREE.Group(); group.name = 'horizon';
-  shapes.forEach((g, i) => { if (!spots[i].length) return; const mesh = new THREE.InstancedMesh(g, material, spots[i].length); spots[i].forEach((m, k) => mesh.setMatrixAt(k, m)); mesh.frustumCulled = false; mesh.name = 'horizon'; mesh.renderOrder = 2; group.add(mesh); });
   return { group, update() { uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient; }, dispose() { group.removeFromParent(); for (const m of group.children) m.dispose(); material.dispose(); } };
 }

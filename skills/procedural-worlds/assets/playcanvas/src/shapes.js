@@ -1,10 +1,9 @@
-// Shapes of the engine as buffers of PlayCanvas, and mesh instances that draw a part of one. Hundreds of meshes of the engine share their corners, so the buffers are shared too.
+// Shapes of the engine as buffers of PlayCanvas, and mesh instances that draw a part of one. Hundreds of meshes of the engine share their corners, so the buffers are shared too: see ports/shapes.js.
 import {
   BUFFER_STATIC, INDEXFORMAT_UINT32, IndexBuffer, Mesh, MeshInstance, PRIMITIVE_TRIANGLES, SEMANTIC_BLENDINDICES, SEMANTIC_BLENDWEIGHT, SEMANTIC_COLOR, SEMANTIC_NORMAL, SEMANTIC_POSITION,
   SEMANTIC_TEXCOORD0, SEMANTIC_TEXCOORD1, SEMANTIC_TEXCOORD2, SEMANTIC_TEXCOORD3, SEMANTIC_TEXCOORD4, SEMANTIC_TEXCOORD5, TYPE_FLOAT32, VertexBuffer, VertexFormat,
 } from 'playcanvas';
-import { createStore } from '@ports/keep.js';
-import { numbering } from '@ports/objects.js';
+import { createShapeStore } from '@ports/shapes.js';
 
 // PlayCanvas hands over the numbers of a corner by what they mean and knows no others, so those of the engine go where it would look for texture places. No shape has two of a group.
 const MEANS = { position: SEMANTIC_POSITION, normal: SEMANTIC_NORMAL, color: SEMANTIC_COLOR, skinIndex: SEMANTIC_BLENDINDICES, skinWeight: SEMANTIC_BLENDWEIGHT };
@@ -23,20 +22,15 @@ export function interleaved(own, count, into = null) {
 export const formatOf = (device, own) => new VertexFormat(device, own.map(([name, { itemSize }]) => ({ semantic: MEANS[name], components: itemSize, type: TYPE_FLOAT32 })));
 
 export function createShapes(device) {
-  const numberOf = numbering(), store = createStore(({ corners, index }) => { corners.destroy(); index.destroy(); });
-  function make(geometry, own) {
-    const size = geometry.attributes.position.count, numbers = geometry.index ? Uint32Array.from(geometry.index.array) : Uint32Array.from({ length: size }, (_, i) => i);
-    return { corners: new VertexBuffer(device, formatOf(device, own), size, { data: interleaved(own, size).buffer }), index: new IndexBuffer(device, INDEXFORMAT_UINT32, numbers.length, BUFFER_STATIC, numbers.buffer), count: numbers.length };
-  }
+  const store = createShapeStore({
+    cornersOf: (own, size) => ({ corners: new VertexBuffer(device, formatOf(device, own), size, { data: interleaved(own, size).buffer }) }), free: ({ corners }) => corners.destroy(),
+    indexOf: (numbers) => new IndexBuffer(device, INDEXFORMAT_UINT32, numbers.length, BUFFER_STATIC, numbers.buffer), freeIndex: (index) => index.destroy(), knows: (name) => name in MEANS,
+  });
   /** Has a mesh draw the part `[from, count]` of a shape. */
   function part(mesh, [from, count], shape) { Object.assign(mesh.primitive[0], { base: from, count: Math.min(count, shape.count - from) }); }
   function reshape(mesh, shape) { mesh.vertexBuffer = shape.corners; mesh.indexBuffer[0] = shape.index; }
   return {
-    ...store, numberOf,
-    of(geometry) {
-      const own = Object.entries(geometry.attributes).filter(([name, a]) => !a.isInstancedBufferAttribute && name in MEANS), key = `${own.map(([n, a]) => `${n}${numberOf(a)}`)}:${geometry.index ? numberOf(geometry.index) : ''}`;
-      return store.of(key, () => make(geometry, own));
-    },
+    ...store,
     /** A mesh instance that draws a part of a shape, which it does not own. What is in sight is for `things.js` to say. */
     mesh(name, shape, material, range, node) {
       const mesh = new Mesh(device); reshape(mesh, shape); mesh.primitive[0] = { type: PRIMITIVE_TRIANGLES, base: 0, baseVertex: 0, count: 0, indexed: true }; part(mesh, range, shape);

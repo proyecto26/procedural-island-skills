@@ -177,6 +177,9 @@ const SHINES = ['glass', 'pane', 'glow', 'wick', 'fire'], SMOOTH = [...SHINES, '
 /** What a part hands from its corners to its pixels, in the words of DETAIL. `edges` are the distances to the three pairs of sides. */
 const on = Object.fromEntries([['p', 'vec3'], ['facing', 'vec3'], ['edges', 'vec3'], ['local', 'vec3'], ['rnd', 'float'], ['above', 'float']].map(([name, type]) => [name, varyingProperty(type, `vPart_${name}`)]));
 
+/** Trunks are painted along the numbers that their shapes bring. All other surfaces go by the place. */
+export const readsUv = (name) => name === 'bark' || name === 'birch';
+
 /** Rounds the edges of boxes by a fixed width, whatever their size, and notes for each corner where on its part it is. */
 const shapeOf = (name) => (builder) => {
   const copy = builder.object.isInstancedMesh && referenceAttribute('instanceMatrix', 'mat4'), [x, y, z, at] = copy ? [0, 1, 2, 3].map((i) => copy[i].xyz) : [], size = (copy ? vec3(length(x), length(y), length(z)) : vec3(1)).toVar();
@@ -185,7 +188,7 @@ const shapeOf = (name) => (builder) => {
   const grain = (v) => (copy && (name === 'wood' || name === 'board') ? select(size.y.greaterThan(max(size.x, size.z)), v.yxz, select(size.z.greaterThan(size.x), v.zyx, v)) : v);
   on.facing.assign(grain(select(box, normalLocal, normalize(normalLocal.div(size))))); on.edges.assign(select(box, sub(0.5, abs(positionLocal)).mul(size), vec3(1)));
   on.p.assign(grain(copy ? positionLocal.mul(size).add(vec3(dot(at, x), dot(at, y), dot(at, z)).div(size)) : positionLocal)); on.rnd.assign(copy ? fract(sin(dot(at, vec3(12.99, 78.23, 37.72))).mul(43758.55)) : 0.5);
-  on.local.assign(name === 'bark' || name === 'birch' ? vec3(attribute('uv', 'vec2'), 0) : positionLocal);
+  on.local.assign(readsUv(name) ? vec3(attribute('uv', 'vec2'), 0) : positionLocal);
   const height = copy ? copy.mul(vec4(positionLocal, 1)).y : positionLocal.y; on.above.assign(builder.hasGeometryAttribute('floorY') ? height.sub(attribute('floorY', 'float')) : height);
   // Three divides normals by the scale; a bevelled box keeps its corners round at any size.
   normalLocal.assign(select(box, normalLocal.mul(size), normalLocal));

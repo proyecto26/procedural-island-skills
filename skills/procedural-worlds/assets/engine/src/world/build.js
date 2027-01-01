@@ -13,7 +13,7 @@ import { disposePictures } from '../render/leaves.js';
 import { createDrift } from '../render/drift.js';
 import { createCover, createRocks } from '../render/plants.js';
 import { createTrees, disposeTrees } from '../render/trees.js';
-import { createFlames, createSmoke } from '../render/smoke.js';
+import { createFlames, createSmoke, disposeFlames } from '../render/smoke.js';
 import { createRiverGeometry } from '../render/water.js';
 import { createWhale } from '../render/whale.js';
 import { disposeSurfaces } from '../render/surfaces.js';
@@ -45,7 +45,7 @@ class Still extends THREE.Group {
 }
 
 /** Frees the shapes, materials and pictures that all worlds share. Only after the last world is disposed. */
-export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePictures(); disposeTrees(); disposeHorizon(); disposeDetails(); }
+export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePictures(); disposeTrees(); disposeHorizon(); disposeFlames(); disposeDetails(); }
 
 /**
  * Turns world data into three.js objects. Call `update` every frame and `dispose` before building another.

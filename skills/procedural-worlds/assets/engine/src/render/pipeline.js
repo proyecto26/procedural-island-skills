@@ -181,8 +181,9 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio));
   const half = { type: THREE.HalfFloatType }, plain = { ...half, depthBuffer: false }, target = (options) => new THREE.RenderTarget(1, 1, options);
   // A renderer that the game has made may run on a device with only a part of WebGPU. That cannot smooth an HDR picture.
-  const scene = target({ ...half, samples: renderer.backend?.compatibilityMode ? 0 : q.samples, depthTexture: new THREE.DepthTexture(1, 1) }), lit = target(plain), behind = target(plain), surface = new THREE.Scene();
-  const [aoA, aoB, mistA, mistB] = [0, 1, 2, 3].map(() => target(plain)), spot = target({ depthBuffer: false });
+  const scene = target({ ...half, samples: renderer.backend?.compatibilityMode ? 0 : q.samples, depthTexture: new THREE.DepthTexture(1, 1) }), lit = target(plain), surface = new THREE.Scene();
+  // The sea looks at the picture without it before anything else is written there, and blurs follow one another, so each of these two serves twice.
+  const behind = lit, [aoA, mistA, spare] = [0, 1, 2].map(() => target(plain)), spot = target({ depthBuffer: false });
   // What the sun sees of the world, for the shafts of light.
   const sunSize = q.mist ? q.shadow / 2 : 1, sunSees = new THREE.RenderTarget(sunSize, sunSize, { count: 0, depthTexture: new THREE.DepthTexture(sunSize, sunSize) });
   const sunEye = new THREE.OrthographicCamera(), takenFrom = new THREE.Vector3(), stage = new THREE.Scene(), flat = new THREE.NodeMaterial();
@@ -193,7 +194,7 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
   const inverse = number(new THREE.Matrix4()), camera = number(new THREE.Matrix4()), cameraAt = number(new THREE.Vector3()), scale = number(1), sunView = number(new THREE.Matrix4()), taken = number(0), strength = number(1), sun = { depth: sunSees.depthTexture, view: sunView, taken };
   const density = number(0.00075), shafts = number(0.0008), focus = number(20), blurred = number(q.blur), seen = sightOf(scene.depthTexture, inverse), color = scene.texture, view = { camera, eye: cameraAt };
   const copy = pass(BEHIND(seen, { color })), ao = pass(AO(q.ao, seen, { color, texel: aoTexel, scale })), mist = pass(MIST(q.mist, seen, { ...view, sun }));
-  const blurs = [[aoA, aoB, 1, 0, mistA], [aoB, aoA, 0, 1, mistA], ...(q.mist ? [[mistA, mistB, 1, 0, mistA], [mistB, mistA, 0, 1, mistB]] : [])].map(([from, to, x, y, far]) => [pass(BLUR(from.texture, far.texture, aoTexel.mul(vec2(x, y)))), to]);
+  const blurs = [[aoA, spare, 1, 0, mistA], [spare, aoA, 0, 1, mistA], ...(q.mist ? [[mistA, spare, 1, 0, mistA], [spare, mistA, 0, 1, spare]] : [])].map(([from, to, x, y, far]) => [pass(BLUR(from.texture, far.texture, aoTexel.mul(vec2(x, y)))), to]);
   const light = pass(LIGHT(seen, sky, { color, depth: scene.depthTexture, open: aoA.texture, mist: mistA.texture, ...view, texel, lamps: uniformArray(lamps), burning, strength, density, shafts }));
   const bloom = q.bloom && bloomOf(texture(lit.texture), 0.077, 0.6, 1), final = pass(FINAL({ map: lit.texture, mist: mistA.texture, glow: bloom, focus, blur: blurred, texel }));
   const draw = (quad, to) => { renderer.setRenderTarget(to); renderer.render(quad, quad.camera); };
@@ -225,12 +226,12 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
     setSize(width, height) {
       renderer.setSize(width, height);
       const { x: W, y: H } = renderer.getDrawingBufferSize(new THREE.Vector2());
-      for (const t of [scene, lit, behind]) t.setSize(W, H);
-      for (const t of [aoA, aoB, mistA, mistB]) t.setSize(W >> 1, H >> 1);
+      for (const t of [scene, lit]) t.setSize(W, H);
+      for (const t of [aoA, mistA, spare]) t.setSize(W >> 1, H >> 1);
       texel.value.set(1 / W, 1 / H); aoTexel.value.set(2 / W, 2 / H);
     },
     dispose() {
-      for (const t of [scene, lit, behind, aoA, aoB, mistA, mistB, spot, sunSees]) t.dispose();
+      for (const t of [scene, lit, aoA, mistA, spare, spot, sunSees]) t.dispose();
       scene.depthTexture.dispose(); sunSees.depthTexture.dispose(); flat.dispose(); bloom && bloom.dispose();
       for (const quad of [copy, ao, mist, light, final, ...blurs.map(([quad]) => quad)]) quad.material.dispose();
     },

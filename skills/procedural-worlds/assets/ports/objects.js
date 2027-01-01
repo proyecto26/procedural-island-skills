@@ -18,9 +18,11 @@ export function kindOf(o) {
 
 /** Whether a material of the engine is of one colour, and so needs no code. */
 export const isPlain = (source) => !source.look && !source.shape && !source.positionNode && !source.fragmentNode && !source.colorNode;
-/** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. The parts of houses do not read `uv`, which only some of their shapes have. */
+/** Whether a thing throws a shadow, or will: rooms far away throw none for a while. */
+export const mayCast = (o) => o.userData.casts ?? o.castShadow;
+/** One name for all that shares its code: what it is, whether it has copies, and which numbers its corners carry. */
 export function idOf(source, { attributes }, copies) {
-  const numbers = Object.entries(attributes).filter(([n]) => n !== 'uv' || !attributes.floorY).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`);
+  const numbers = Object.entries(attributes).map(([n, a]) => `${n}${a.itemSize}${a.isInstancedBufferAttribute ? 'i' : ''}`);
   return [[...new Set([source.key, source.name])].filter(Boolean).join('/'), copies ? 'copies' : 'one', ...numbers.sort()].join('|');
 }
 /** How to read the value of a field: of the whole, of one in a list, or by a way of its own. */
@@ -29,11 +31,6 @@ export const valueOf = ({ node, i, get }) => get ?? (i === undefined ? () => nod
 /** Which parts of the index are drawn in the picture and in the shadows. What lies far away needs less. */
 export const rangesOf = (o, camera) => o.userData.ranges?.(camera) ?? { picture: [o.geometry.drawRange.start, o.geometry.drawRange.count] };
 export const sameRange = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
-/** Gives each object a number of its own, so that what many share can be known by it. */
-export function numbering() {
-  const numbers = new WeakMap(); let last = 0;
-  return (thing) => { if (!numbers.has(thing)) numbers.set(thing, ++last); return numbers.get(thing); };
-}
 
 /** The material of smoke, flames and spray, whose own one three.js alone can draw. */
 export const puffsOf = ({ name, material: { fragmentNode, userData: { shape, values } } }) => ({ name, key: name, side: THREE.DoubleSide, fragmentNode, positionNode: shape, userData: { values } });

@@ -2,8 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Buffer, BufferUsage } from 'pixi.js';
 import { Box, Geometry3D, Vector3 } from '@pixi/3d';
-import { createStore } from '@ports/keep.js';
-import { numbering } from '@ports/objects.js';
+import { createStore, numbering } from '@ports/keep.js';
 
 const AFAR = 1e3, WORDS = { position: 'aPosition', normal: 'aNormal', uv: 'aUV', color: 'aColor', skinIndex: 'aJoints', skinWeight: 'aWeights' };
 /** What PixiJS 3D calls a number of a corner. */

@@ -25,3 +25,9 @@ export function createStore(free) {
     dispose() { used.clear(); this.sweep(); },
   };
 }
+
+/** Gives each object a number of its own, so that what many share can be known by it. */
+export function numbering() {
+  const numbers = new WeakMap(); let last = 0;
+  return (thing) => { if (!numbers.has(thing)) numbers.set(thing, ++last); return numbers.get(thing); };
+}

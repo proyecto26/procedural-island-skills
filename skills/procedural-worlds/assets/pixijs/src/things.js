@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { BatchedMesh3D, Geometry3D, Matrix4, Mesh3D, RenderPassBit, Skeleton } from '@pixi/3d';
 import { createKeeper } from '@ports/keep.js';
-import { kindOf, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
+import { kindOf, mayCast, puffsOf, rangesOf, sameRange, waterOf } from '@ports/objects.js';
 import { hasEdges } from './materials.js';
 import { attributeOf, endless, everywhere, numbersOf } from './shapes.js';
 
@@ -110,9 +110,10 @@ export function createThings(view3d, { camera, shapes, materials, atmosphere, si
   function copies(o, batch, first, shadow) {
     const { material: source } = o, size = o.instanceMatrix.count, edges = shadow && hasEdges(source, o.geometry), it = edges ? materials.casterOf(source) : materials.of(source, o.geometry, { copies: true });
     const bit = shadow ? RenderPassBit.SHADOW : source.transparent ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE, { data, stride, offset } = batch.matrices, moved = new THREE.Matrix4(), still = o.matrixWorld.equals(moved);
-    let version = -1, colors = -1, shown = 0, shape = null; for (let i = 0; i < size; i++) { batch.setMaterialAt(first + i, it.material); batch.setVisibleAt(first + i, false); }
+    let version = -1, colors = -1, shown = 0, shape = null, drawn = null, last = null; for (let i = 0; i < size; i++) { batch.setMaterialAt(first + i, it.material); batch.setVisibleAt(first + i, false); }
     function reshape() {
-      const range = rangesOf(o, camera), next = shapes.of(o.geometry, (shadow && range.shadow) || range.picture); if (next === shape) return;
+      const { picture, shadow: dark } = rangesOf(o, camera), range = (shadow && dark) || picture; if (o.geometry === drawn && sameRange(range, last)) return;
+      const next = shapes.of(o.geometry, range); drawn = o.geometry; last = range; if (next === shape) return;
       for (let i = 0; i < size; i++) { batch.setGeometryAt(first + i, next); if (!shape) batch.setPassesAt(first + i, bit); } shape = next;
     }
     function move() {
@@ -151,8 +152,8 @@ export function createThings(view3d, { camera, shapes, materials, atmosphere, si
      * from afar, so it has a batch of its own, which then rests.
      */
     batchesOf(list) {
-      const covers = (o) => String(o.material.key).startsWith('cover'), casts = (o) => o.castShadow || o.name.includes('|');
-      return [batchOf(list.filter((o) => !covers(o)), false), batchOf(list.filter(covers), false), batchOf(list.filter(casts), true)].filter(Boolean);
+      const covers = (o) => String(o.material.key).startsWith('cover');
+      return [batchOf(list.filter((o) => !covers(o)), false), batchOf(list.filter(covers), false), batchOf(list.filter(mayCast), true)].filter(Boolean);
     },
   };
 }
