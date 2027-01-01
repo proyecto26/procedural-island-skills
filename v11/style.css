@@ -123,7 +123,7 @@ dialog form button { padding: 9px 18px; background: var(--shallows); color: var(
   dialog { padding: 22px 20px; }
   .command code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
-@media (max-width: 375px) { h1, nav a, nav button { padding: 6px 8px; font-size: 1rem; } }
+@media (max-width: 375px) { h1, nav a, nav button { padding: 6px 8px; font-size: 1rem; } :is(#engine, #api) button { padding: 5px 8px; } }
 /* A phone on its side: the band moves beside the picture. */
 @media (max-height: 480px) and (min-width: 561px) {
   body { grid-template: minmax(0, 1fr) / minmax(0, 1fr) calc(250px + env(safe-area-inset-right)); }

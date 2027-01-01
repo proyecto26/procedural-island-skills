@@ -1,4 +1,4 @@
-// The part of the viewer that draws, with three.js. The one for PixiJS does the same: trial-pixi/site/stage.js on the branch feat/pixi. All that is the same for both is in viewer.js.
+// The part of the viewer that draws, with three.js. The one for PixiJS does the same: tests/pixijs/site/stage.js on the branch main. All that is the same for both is in viewer.js.
 import * as THREE from 'three/webgpu';
 import { createPipeline, QUALITY } from './engine/render/pipeline.js';
 import { createRenderer } from './engine/render/renderer.js';
