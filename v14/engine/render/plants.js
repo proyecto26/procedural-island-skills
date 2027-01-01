@@ -158,7 +158,7 @@ function coverMaterial(kind, { grass, meadow }) {
   });
   const material = new WorldMaterial({ key: `cover:${kind}`, side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.8, light: () => new WorldLight(true) });
   // Both faces of a blade share one normal.
-  return Object.assign(material, { colorNode: varying(tone()), positionNode: windy(kind === 'reed' ? 0.1 : 0.22), normalNode: normalViewGeometry, outputNode: MARKED });
+  return Object.assign(material, { colorNode: varying(tone()), positionNode: windy(kind === 'reed' ? 0.1 : 0.22), normalNode: normalViewGeometry, outputNode: MARKED, userData: { values: { uGrass: lawn[0], uMeadow: lawn[1] } } });
 }
 
 /** Ground cover in square chunks. The farther a chunk, the simpler and fewer its plants. */

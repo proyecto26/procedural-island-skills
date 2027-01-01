@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { drawSimply, withSimple } from '../render/simple.js';
-import { surface } from '../render/surfaces.js';
+import { readsUv, surface } from '../render/surfaces.js';
 
 /**
  * A unit box whose edges are rounded in the shader by a fixed width, whatever its size. Starts from BoxGeometry,
@@ -188,13 +188,14 @@ export class Kit {
       // The leaves of doors stay together: `swing` finds a part by its number in the whole set.
       for (const own of squares(matrices, ranges?.full[1] ?? shared.index?.count ?? shared.attributes.position.count, Boolean(leaf))) {
         // The corners belong to every world; the list of ground heights is this mesh's own.
-        const geometry = new THREE.BufferGeometry(); for (const [part, attribute] of Object.entries(shared.attributes)) geometry.setAttribute(part, attribute);
+        // Numbers that the surface does not read would only have three.js make its shaders again.
+        const geometry = new THREE.BufferGeometry(); for (const [part, attribute] of Object.entries(shared.attributes)) if (part !== 'uv' || readsUv(name)) geometry.setAttribute(part, attribute);
         geometry.setIndex(shared.index); geometry.setAttribute('floorY', new THREE.InstancedBufferAttribute(Float32Array.from(own, (i) => floors[i]), 1));
         const mesh = new THREE.InstancedMesh(geometry, look(name), own.length);
         own.forEach((i, k) => (mesh.setMatrixAt(k, matrices[i]), mesh.setColorAt(k, colors[i])));
         mesh.name = key;
         // Tiles lie on boards that throw the same shadow.
-        mesh.castShadow = !['glass', 'pane', 'glow', 'fire', 'wick'].includes(name) && shape !== 'shingle';
+        mesh.castShadow = mesh.userData.casts = !['glass', 'pane', 'glow', 'fire', 'wick'].includes(name) && shape !== 'shingle';
         mesh.receiveShadow = true;
         if (ranges) drawSimply(mesh, ranges);
         // Doors move after this, but never further than they are wide.

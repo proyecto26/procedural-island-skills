@@ -21,7 +21,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
   <link rel="preload" href="fonts/grenze-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <script type="importmap">{ "imports": { "three": "./v13/three/three.webgpu.js", "three/webgpu": "./v13/three/three.webgpu.js", "three/tsl": "./v13/three/three.tsl.js", "three/addons/": "./v13/three/addons/" } }</script>
+  <script type="importmap">{ "imports": { "three": "./v14/three/three.webgpu.js", "three/webgpu": "./v14/three/three.webgpu.js", "three/tsl": "./v14/three/three.tsl.js", "three/addons/": "./v14/three/addons/" } }</script>
   <script>
     // Which engine draws: three.js, or with ?engine= pixi for PixiJS, babylon for Babylon.js and playcanvas for PlayCanvas where page.js offers them, on computers in Chrome and those built like it. A link from there opens with three.js elsewhere. `try` has them offered anywhere, to test a device. This gets the files of that one, all at once. It comes before the looks of the page, or it would wait for them.
     const written = (q) => location.pathname + `?${q}`.replace(/=(?=&|$)/g, '').replace(/^\?$/, '') + location.hash, OTHER = ((q) => {
@@ -34,69 +34,70 @@
       }
       return ['pixi', 'babylon', 'playcanvas'].includes(q.get('engine')) && (q.has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent))) && q.get('engine');
     })(new URLSearchParams(location.search));
-    for (const file of OTHER ? ['v13/islands.js', `v13/${OTHER}.js`] : [
+    for (const file of OTHER ? ['v14/islands.js', `v14/${OTHER}.js`] : [
       // files: tools/update.mjs writes this list
-      'v13/page.js',
-      'v13/three/three.webgpu.js',
-      'v13/three/three.core.js',
-      'v13/three/three.nodes.js',
-      'v13/cover.js',
-      'v13/letters.js',
-      'v13/three/three.tsl.js',
-      'v13/engine/core/random.js',
-      'v13/engine/core/math.js',
-      'v13/islands.js',
-      'v13/engine/world/generate.js',
-      'v13/engine/core/route.js',
-      'v13/engine/build/plans.js',
-      'v13/engine/build/styles.js',
-      'v13/engine/world/terrain.js',
-      'v13/engine/world/bridges.js',
-      'v13/engine/world/river.js',
-      'v13/engine/world/recipes.js',
-      'v13/engine/world/props.js',
-      'v13/engine/world/validate.js',
-      'v13/engine/world/walk.js',
-      'v13/engine/build/rooms.js',
-      'v13/engine/world/whale.js',
-      'v13/stage.js',
-      'v13/engine/render/pipeline.js',
-      'v13/three/addons/tsl/display/BloomNode.js',
-      'v13/engine/render/detail.js',
-      'v13/engine/render/noise.js',
-      'v13/engine/render/renderer.js',
-      'v13/engine/render/sky.js',
-      'v13/engine/render/water.js',
-      'v13/engine/render/simple.js',
-      'v13/stick.js',
-      'v13/viewer.js',
-      'v13/three/addons/controls/OrbitControls.js',
-      'v13/engine/walk.js',
-      'v13/engine/world/build.js',
-      'v13/engine/build/kit.js',
-      'v13/engine/render/surfaces.js',
-      'v13/engine/render/material.js',
-      'v13/engine/build/bridges.js',
-      'v13/engine/build/buildings.js',
-      'v13/engine/build/parts.js',
-      'v13/engine/build/interior.js',
-      'v13/engine/render/smoke.js',
-      'v13/engine/build/furniture.js',
-      'v13/engine/build/props.js',
-      'v13/engine/build/stairs.js',
-      'v13/engine/render/ground.js',
-      'v13/engine/render/horizon.js',
-      'v13/engine/render/paving.js',
-      'v13/engine/render/leaves.js',
-      'v13/engine/render/plants.js',
-      'v13/engine/render/trees.js',
-      'v13/engine/render/whale.js',
-      'v13/engine/render/skin.js',
-      'v13/engine/render/spray.js',
+      'v14/page.js',
+      'v14/three/three.webgpu.js',
+      'v14/three/three.core.js',
+      'v14/three/three.nodes.js',
+      'v14/cover.js',
+      'v14/letters.js',
+      'v14/three/three.tsl.js',
+      'v14/engine/core/random.js',
+      'v14/engine/core/math.js',
+      'v14/islands.js',
+      'v14/engine/world/generate.js',
+      'v14/engine/core/route.js',
+      'v14/engine/build/plans.js',
+      'v14/engine/build/styles.js',
+      'v14/engine/world/terrain.js',
+      'v14/engine/world/bridges.js',
+      'v14/engine/world/river.js',
+      'v14/engine/world/recipes.js',
+      'v14/engine/world/props.js',
+      'v14/engine/world/validate.js',
+      'v14/engine/world/walk.js',
+      'v14/engine/build/rooms.js',
+      'v14/engine/world/whale.js',
+      'v14/stage.js',
+      'v14/engine/render/pipeline.js',
+      'v14/three/addons/tsl/display/BloomNode.js',
+      'v14/engine/render/detail.js',
+      'v14/engine/render/noise.js',
+      'v14/engine/render/renderer.js',
+      'v14/engine/render/sky.js',
+      'v14/engine/render/water.js',
+      'v14/engine/render/simple.js',
+      'v14/stick.js',
+      'v14/viewer.js',
+      'v14/three/addons/controls/OrbitControls.js',
+      'v14/engine/walk.js',
+      'v14/engine/world/build.js',
+      'v14/engine/build/kit.js',
+      'v14/engine/render/surfaces.js',
+      'v14/engine/render/material.js',
+      'v14/engine/build/bridges.js',
+      'v14/engine/build/buildings.js',
+      'v14/engine/build/parts.js',
+      'v14/engine/build/interior.js',
+      'v14/engine/render/smoke.js',
+      'v14/engine/build/furniture.js',
+      'v14/engine/build/props.js',
+      'v14/engine/build/stairs.js',
+      'v14/engine/render/ground.js',
+      'v14/engine/render/horizon.js',
+      'v14/engine/render/paving.js',
+      'v14/engine/render/leaves.js',
+      'v14/engine/render/drift.js',
+      'v14/engine/render/plants.js',
+      'v14/engine/render/trees.js',
+      'v14/engine/render/whale.js',
+      'v14/engine/render/skin.js',
+      'v14/engine/render/spray.js',
       // /files
     ]) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: file }));
   </script>
-  <link rel="stylesheet" href="v13/style.css" onerror="window.bare = true; window.renew?.()">
+  <link rel="stylesheet" href="v14/style.css" onerror="window.bare = true; window.renew?.()">
 </head>
 <body class="growing" data-mode="air">
   <main id="stage" tabindex="0" aria-label="The island. Arrow keys turn it and bring it closer.">
@@ -161,8 +162,8 @@
     <p>It is free under the MIT license. <a href="https://github.com/proyecto26/procedural-island-skills">Read the guide and the code on GitHub</a>.</p>
     <form method="dialog"><button>Back to the island</button></form>
   </dialog>
-  <script src="v13/skill.js" defer></script>
-  <script type="module" src="v13/islands.js"></script>
-  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: OTHER ? `v13/${OTHER}.js` : 'v13/page.js' }));</script>
+  <script src="v14/skill.js" defer></script>
+  <script type="module" src="v14/islands.js"></script>
+  <script>document.body.append(Object.assign(document.createElement('script'), { type: 'module', async: false, src: OTHER ? `v14/${OTHER}.js` : 'v14/page.js' }));</script>
 </body>
 </html>

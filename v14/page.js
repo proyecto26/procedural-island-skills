@@ -11,9 +11,9 @@ import { createViewer } from './viewer.js';
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
 /** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. There PixiJS often loses the graphics card with WebGPU. */
-const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine !== 'three', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined, ENGINES = { three: 'three.js', pixi: 'PixiJS', babylon: 'Babylon.js' };
-/** PixiJS and Babylon.js are offered where they were found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?engine=pixi`, unless the address has `try`. */
-const ALL_THREE = OWN || new URLSearchParams(location.search).has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
+const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine !== 'three', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined, ENGINES = { three: 'three.js', pixi: 'PixiJS', babylon: 'Babylon.js', playcanvas: 'PlayCanvas' };
+/** The other engines are offered where they were found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?engine=pixi`, unless the address has `try`. */
+const ALL = OWN || new URLSearchParams(location.search).has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
@@ -70,7 +70,7 @@ function compose() {
 function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if (b.value === recipe) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
 /** Ends in the fog, or on a photo, with the controls ready for another try. */
 function fail(words) { failed = true; window.__READY__ = false; viewer.loop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
-/** Where WebGPU fails WebGL 2 may still do, and where PixiJS or Babylon.js fails with that too, three.js. The address holds the island, so the page starts again with that. */
+/** Where WebGPU fails WebGL 2 may still do, and where another engine fails with that too, three.js. The address holds the island, so the page starts again with that. */
 const canAgain = () => viewer.webgpu || OWN, startAgain = () => (viewer.webgpu ? drawWith('webgl') : useEngine('three'));
 function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; location.replace(written(q)); }
 const drawWith = (api) => reopen((q) => { q.set('renderer', api); }), useEngine = (next) => reopen((q) => { if (next === 'three') q.delete('engine'); else q.set('engine', next); });
@@ -87,8 +87,8 @@ async function hasOther() {
 async function showApi() {
   const own = viewer.webgpu ? 'webgpu' : 'webgl', names = { webgpu: 'WebGPU', webgl: 'WebGL 2' };
   const choice = (id, all, now, choose) => $(id).replaceChildren(...Object.entries(all).map(([key, name]) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => { if (key !== now) choose(key); } }); b.setAttribute('aria-pressed', key === now); return b; }));
-  $('api').textContent = names[own]; if (OWN) $('gpu').textContent = `It comes with one engine for three.js, one for PixiJS 3D and one for Babylon.js. You are looking at the one for ${ENGINES[engine]}, with ${names[own]}.`; else $('gpu').append(` Here it is ${names[own]}.`);
-  if (ALL_THREE) choice('engine', ENGINES, engine, useEngine); if (await hasOther()) choice('api', names, own, drawWith);
+  $('api').textContent = names[own]; if (OWN) $('gpu').textContent = `It comes with one engine for three.js, one for PixiJS 3D, one for Babylon.js and one for PlayCanvas. You are looking at the one for ${ENGINES[engine]}, with ${names[own]}.`; else $('gpu').append(` Here it is ${names[own]}.`);
+  if (ALL) choice('engine', ENGINES, engine, useEngine); if (await hasOther()) choice('api', names, own, drawWith);
 }
 /** The graphics card gave up. After WebGL 2 with three.js there is nothing else. */
 function stopped({ api }) {

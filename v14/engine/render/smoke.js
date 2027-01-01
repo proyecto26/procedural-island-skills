@@ -18,13 +18,15 @@ const source = attribute('source', 'vec3'), order = attribute('order', 'vec3'), 
 
 /** Smoke that rises from chimneys and fires: soft puffs that turn towards the camera, grow, drift with the wind and fade. */
 export function createSmoke(places, atmosphere) {
-  const { uTime } = SHARED, uSunColor = shared(atmosphere.sunColor), uSkyTop = shared(atmosphere.top), uStrength = shared(1), uAmbient = shared(1);
+  const { uTime, uWind } = SHARED, uSunColor = shared(atmosphere.sunColor), uSkyTop = shared(atmosphere.top), uStrength = shared(1), uAmbient = shared(1);
   const material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false }), at = varying(positionGeometry.xy), grown = fract(uTime.mul(0.055).add(order.x).add(order.y.mul(0.013))), age = varying(grown);
-  material.vertexNode = Fn(() => {
-    const t = grown.toVar(), to = source.add(vec3(0.8, 0, 0.55).mul(t.mul(t).mul(3.4).add(sin(uTime.mul(0.5).add(order.y)).mul(0.16).mul(t)))).add(vec3(sin(order.y.mul(3)).mul(0.4).mul(t), t.mul(4.6), cos(order.y.mul(5)).mul(0.4).mul(t)));
+  // Where each corner lies in the world. The rows of the view matrix are the right and the up of the camera.
+  const facing = Fn(() => {
+    const t = grown.toVar(), to = source.add(vec3(0.8, 0, 0.55).mul(t.mul(t).mul(3.4).mul(uWind).add(sin(uTime.mul(0.5).add(order.y)).mul(0.16).mul(t)))).add(vec3(sin(order.y.mul(3)).mul(0.4).mul(t), t.mul(4.6), cos(order.y.mul(5)).mul(0.4).mul(t)));
     const corner = rotate(positionGeometry.xy, order.y.add(uTime.mul(0.12))).mul(t.mul(0.85).add(0.10));
-    return cameraProjectionMatrix.mul(cameraViewMatrix.mul(modelWorldMatrix).mul(vec4(to, 1)).add(vec4(corner, 0, 0)));
+    const v = cameraViewMatrix; return modelWorldMatrix.mul(vec4(to, 1)).xyz.add(vec3(v[0].x, v[1].x, v[2].x).mul(corner.x)).add(vec3(v[0].y, v[1].y, v[2].y).mul(corner.y));
   })();
+  material.userData.values = { uSunColor, uSkyTop, uStrength, uAmbient }; material.userData.shape = facing; material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(facing, 1)));
   material.fragmentNode = Fn(() => {
     const body = smoothstep(0.15, 1, length(at).add(fbm(at.mul(1.6).add(luck.mul(3)).add(uTime.mul(0.05))).sub(0.5).mul(1.5))).oneMinus(), a = body.mul(smoothstep(0, 0.08, age)).mul(pow(max(age.oneMinus(), 0), 1.6)).mul(0.42).toVar();
     Discard(a.lessThan(0.004));
@@ -33,18 +35,23 @@ export function createSmoke(places, atmosphere) {
   return { mesh: drawn('smoke', places, squares(places, PUFFS), material), update() { uStrength.value = atmosphere.strength; uAmbient.value = atmosphere.ambient; } };
 }
 
-/** Flames of open fires: tongues that lick upwards, white at the root and red at their tips. */
-export function createFlames(places) {
+let burning = null;
+/** What all fires are made of. */
+function fire() {
   const { uTime } = SHARED, material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }), corner = vec2(positionGeometry.x, positionGeometry.y.mul(0.5).add(0.5)), at = varying(corner);
-  material.vertexNode = Fn(() => {
+  const upright = Fn(() => {
     const a = order.x.mul(6.2832), tall = fract(order.y.mul(3.7)).mul(0.4).add(0.72), root = source.add(vec3(cos(a), 0, sin(a)).mul(0.11).mul(order.z)).toVar(), side = normalize(cross(vec3(0, 1, 0), cameraPosition.sub(root)));
-    return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(root.add(side.mul(corner.x).mul(0.34).add(vec3(0, corner.y.mul(tall), 0)).mul(order.z)), 1));
+    return root.add(side.mul(corner.x).mul(0.34).add(vec3(0, corner.y.mul(tall), 0)).mul(order.z));
   })();
+  material.userData.shape = upright; material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(upright, 1)));
   material.fragmentNode = Fn(() => {
     const q = vec2(at.x.mul(1.1).add(luck.mul(3)), at.y.mul(1.5).sub(uTime.mul(1.5))).toVar(), lick = fbm(q).sub(0.5), x = at.x.add(fbm(q.mul(0.6).add(5)).sub(0.5).mul(1.6).mul(at.y));
     const wide = sqrt(max(at.y.add(0.04), 0)).mul(1.55).mul(at.y.oneMinus()), heat = abs(x).div(max(wide, 0.02)).oneMinus().mul(1.15).add(lick.mul(1.5)).sub(at.y.mul(0.35)).toVar();
     Discard(heat.lessThan(0.02));
     return vec4(mix(mix(vec3(0.9, 0.08, 0.01), vec3(2.6, 0.72, 0.08), smoothstep(0.05, 0.45, heat)), vec3(3.4, 2.1, 0.75), smoothstep(0.45, 1, heat)), smoothstep(0.02, 0.30, heat).mul(0.75));
   })();
-  return drawn('flames', places, squares(places, FLAMES), material);
+  material.userData.shared = true; return material;
 }
+/** Flames of open fires: tongues that lick upwards, white at the root and red at their tips. */
+export const createFlames = (places) => drawn('flames', places, squares(places, FLAMES), burning ??= fire());
+export function disposeFlames() { burning?.dispose(); burning = null; }
