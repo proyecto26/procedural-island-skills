@@ -63,7 +63,8 @@ export function createMoment(engine, values) {
   return { block, dispose: () => block.dispose(), write() {
     if (last === engine.frameId) return; last = engine.frameId;
     for (const [n, t] of Object.entries(MOMENT)) { const v = values[n](), size = TYPES[t][2]; if (size === 1) block.updateFloat(n, v); else if (size === 3) block.updateFloat3(n, v.x ?? v.r, v.y ?? v.g, v.z ?? v.b); else block.updateMatrices(n, v.elements); }
-    block.update();
+    // `update` also binds the block to the last shader that had it, which may be gone with its world.
+    block._currentEffect = null; block.update();
   } };
 }
 
