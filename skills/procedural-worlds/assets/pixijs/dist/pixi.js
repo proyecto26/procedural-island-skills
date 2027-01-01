@@ -64,10 +64,10 @@ return RESULT.x;
 }`}function l1(n,t,{held:e,nameOf:s=()=>{}}){let i=gh(os("vec3","PLACE"),os("vec3","FACING")),o=Hr(),r=x=>Object.keys(o).find(g=>o[g].value===(x.array??x.value)),a={Day:n.pass("room:day",xt(i.day,i.out),{room:o},o,r),Glow:n.pass("room:glow",xt(i.glow,0),{room:o},o,r)},l=Object.assign({},...Object.values(a).map(x=>x.fields)),c={},h=[],u=[];for(let[x,{type:g,size:y,node:w}]of Object.entries(l)){let b=r(w);if(y){for(let M=0;M<y;M++)c[`${x}_${M}`]={type:"vec4<f32>",key:b,i:M},u.push(`R_${x}[${M}] = ${e(`${x}_${M}`)};`);h.push(t?`var<private> R_${x}: array<vec4<f32>, ${y}>;`:`vec4 R_${x}[${y}];`)}else{let M=!b&&s(w)||x;c[M]={type:g,key:b,node:w},u.push(`R_${x} = ${e(M)};`),h.push(t?`var<private> R_${x}: ${g};`:`${{f32:"float","vec4<f32>":"vec4"}[g]} R_${x};`)}}let d=x=>Object.keys(l).reduce((g,y)=>g.replace(new RegExp(`\\b(?:fx\\.)?${y}\\b`,"g"),`R_${y}`),x),f=new Map;for(let x of Object.values(a))for(let g of x.code.split(/\n(?=(?:fn|float|vec[234]) \w+ ?\()/)){let y=g.match(/^(?:fn|float|vec[234]) (\w+)/)?.[1];y&&!f.has(y)&&f.set(y,g)}let p=(x,{body:g})=>`${t?`fn room${x}(place: vec3<f32>, facing: vec3<f32>) -> vec4<f32>`:`vec4 room${x}(vec3 place, vec3 facing)`} {
 ${r1(g,"PLACE = place; FACING = facing;")}
 return RESULT;
-}`,m=x=>typeof x=="number"?x:[...x.toArray(),0,0].slice(0,Math.max(4,x.toArray().length));return{header:`${h.join(`
+}`,m=(x,g=[0,0,0,0])=>()=>{let y=x();return typeof y=="number"?y:y.toArray(g)};return{header:`${h.join(`
 `)}
 ${d([...f.values(),p("Day",a.Day),p("Glow",a.Glow)].join(`
-`))}`,fill:u.join(" "),fields:Object.fromEntries(Object.entries(c).map(([x,{type:g}])=>[x,g])),of:x=>Object.fromEntries(Object.entries(c).map(([g,{key:y,i:w,node:b}])=>[g,y?()=>m(w===void 0?x[y].value:x[y].value[w]):()=>b.value]))}}var iw={name:"waterBehind",gpu:{header:`
+`))}`,fill:u.join(" "),fields:Object.fromEntries(Object.entries(c).map(([x,{type:g}])=>[x,g])),of:x=>Object.fromEntries(Object.entries(c).map(([g,{key:y,i:w,node:b}])=>[g,y?m(()=>w===void 0?x[y].value:x[y].value[w]):()=>b.value]))}}var iw={name:"waterBehind",gpu:{header:`
 fn pixelsBehind() -> vec2<f32> { return camera.uViewportUVScale * vec2<f32>(textureDimensions(uOpaqueDepthTexture)); }
 fn sampleBehindDirect(uv: vec2<f32>) -> vec4<f32> {
   let at = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * camera.uViewportUVScale; let size = vec2<f32>(textureDimensions(uOpaqueDepthTexture));

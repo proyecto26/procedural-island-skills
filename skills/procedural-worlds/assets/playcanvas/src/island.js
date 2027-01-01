@@ -28,8 +28,8 @@ export function createIsland(app, options) {
 function open(app, { coder, atmosphere, quality = 'high', width, height, camera: given = null }, keep, dispose) {
   const { graphicsDevice: device, scene } = app, Q = QUALITY[quality], samples = Q.samples || 1, camera = given ?? new THREE.PerspectiveCamera(36, width / height, 0.3, 5500);
   if (device.isWebGPU) { camera.coordinateSystem = THREE.WebGPUCoordinateSystem; camera.updateProjectionMatrix(); }
-  // The shaders of the island know the sun and the lights of a game one by one.
-  const { clusteredLightingEnabled } = scene; keep({ dispose: () => { scene.clusteredLightingEnabled = clusteredLightingEnabled; } }); scene.clusteredLightingEnabled = false;
+  // The shaders of the island know the sun and the lights of a game one by one. PlayCanvas can not turn this on again, so it stays off in this app.
+  scene.clusteredLightingEnabled = false;
   const water = keep(createWater({ atmosphere })), sky = keep(createSky(atmosphere)), viewer = new Entity('island camera', app); keep({ dispose: () => viewer.destroy() });
   viewer.addComponent('camera', { clearColor: new Color(0, 0, 0, 1), aspectRatioMode: ASPECT_MANUAL, frustumCulling: true }); app.root.addChild(viewer); const eye = viewer.camera;
   const textures = keep(createTextures(device)), finish = createFinish(coder, { camera, atmosphere, Q }), sun = keep(createSun(app, atmosphere, Boolean(Q.mist), Q.shadow));

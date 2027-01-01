@@ -1,1 +1,17 @@
-{ "name": "playcanvas-build", "private": true, "type": "module", "devDependencies": { "playcanvas": "2.25.0", "three": "0.188.0", "esbuild": "0.28.2", "playwright-core": "1.52.0" } }
+{
+  "name": "procedural-islands-playcanvas-source",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node build.mjs pages && node tools.mjs serve"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playcanvas": "2.25.0",
+    "playwright-core": "1.52.0",
+    "three": "0.188.0"
+  }
+}

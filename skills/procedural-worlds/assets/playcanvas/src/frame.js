@@ -20,7 +20,7 @@ export function createFrame(app, { passes, camera, eye, sun, textures: pictures,
   };
   const add = (name, it, reads, options) => { const pass = new IslandPass(device, name, it, reads, options); made.push(pass); return pass.picture; }, pass = (name, code, reads, part = 1) => add(name, passes[code], reads, { part });
   // What the game draws that one can see through comes last, over the water.
-  things('island', [...theirs.map((layer) => [layer, false]), [lists.island, false], [lists.island, true]]);
+  things('island', [[lists.island, false], ...theirs.map((layer) => [layer, false]), [lists.island, true]]);
   // Water is drawn over the island, which it bends and mirrors, and everything that follows sees both.
   const Behind = add('behind', behindOf(device.isWebGPU, uniform(camera.projectionMatrix)), { Color, Depth });
   things('water', [[lists.water, false, false], [lists.water, true, false], ...theirs.map((layer) => [layer, true, false])]);

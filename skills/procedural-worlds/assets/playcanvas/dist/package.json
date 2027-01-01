@@ -1,0 +1,20 @@
+{
+  "name": "procedural-islands-playcanvas",
+  "version": "0.4.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./playcanvas.js",
+    "./code-webgpu.json": "./code-webgpu.json",
+    "./code-webgl.json": "./code-webgl.json"
+  },
+  "files": [
+    "playcanvas.js",
+    "code-webgpu.json",
+    "code-webgl.json"
+  ],
+  "peerDependencies": {
+    "playcanvas": "2.25.0"
+  }
+}

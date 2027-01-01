@@ -1,13 +1,13 @@
-// look.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/. ENGINE=babylon takes Babylon.js instead of PixiJS. SLOW=1 has the programs of WebGL ready up to four seconds late, one after the other, as on a busy computer.
+// look.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/. ENGINE=babylon or ENGINE=playcanvas takes that one instead of PixiJS. SLOW=1 has the programs of WebGL ready up to four seconds late, one after the other, as on a busy computer.
 import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/ports/tools/compare.mjs'; import { mkdir } from 'node:fs/promises';
 const OTHER = process.env.ENGINE ?? 'pixi', at = process.env.SITE ?? 'http://localhost:8791/', out = `${process.cwd()}/out/site`; await mkdir(out, { recursive: true });
 const CASES = {
-  village: {}, night: { q: 'hour=22' }, dusk: { q: 'hour=18.6' }, walk: { mode: 'walk' }, house: { mode: 'house' }, 'house-night': { mode: 'house', q: 'hour=22' }, whale: { mode: 'whale' }, fading: { fade: 1, patch: 45 }, // PixiJS mirrors the name in the sea only once it is all there
+  village: {}, night: { q: 'hour=22' }, dusk: { q: 'hour=18.6' }, walk: { mode: 'walk' }, house: { mode: 'house' }, 'house-night': { mode: 'house', q: 'hour=22' }, whale: { mode: 'whale' }, fading: { fade: 1, patch: 45 }, // PixiJS and PlayCanvas mirror the name in the sea only once it is all there
   low: { q: 'quality=low' },
   medium: { q: 'quality=medium' }, town: { q: 'world=town&seed=12' }, alpine: { q: 'world=alpine&seed=17' }, volcanic: { q: 'world=volcanic&seed=4' }, 'volcanic-night': { q: 'world=volcanic&seed=4&hour=22' }, tall: { size: [420, 900] },
   // Screens with more than one pixel for one of CSS, as nearly all phones and many computers have.
   'fine': { fine: 2, river: 1, patch: 30 }, // the soft edge of a shadow on foam, a few pixels wide: each engine blurs its shadows in its own way
-   'fine-walk': { fine: 2, mode: 'walk' }, 'phone': { fine: 3, river: 1, size: [390, 740], q: 'quality=low' }, 'fine-whale': { fine: 2, mode: 'whale' }, 'river': { river: 1 },
+   'fine-walk': { fine: 2, mode: 'walk' }, 'phone': { fine: 3, river: 1, patch: 30, size: [390, 740], q: 'quality=low' }, 'fine-whale': { fine: 2, mode: 'whale' }, 'river': { river: 1 },
   // A narrow window sees little at once, so what an engine wrongly takes for out of sight is missing here.
   'thin-whale': { size: [390, 740], q: 'quality=low', mode: 'whale' }, 'thin-walk': { size: [390, 740], q: 'quality=low', mode: 'walk' }, ...Object.fromEntries([0, 60, 120, 180, 240, 300].map((turn) => [`turn-${turn}`, { size: [390, 740], q: 'quality=low', turn }])),
 };
