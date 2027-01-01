@@ -12,7 +12,7 @@ import { createAtmosphere } from '@engine/render/sky.js';
 import { QUALITY } from '@engine/render/pipeline.js';
 import { SPOTS } from '@bake/spots.js';
 import { createWalker } from '@engine/walk.js';
-import { createCode } from '@islands/code-baked.js';
+import { loadCodes } from '@ports/codes.js';
 import { createIsland } from '@islands/island.js';
 import { prepare } from '@islands/prepare.js';
 
@@ -28,7 +28,7 @@ function startAgain() { if (lost) return; lost = true; if (api === 'webgl') { $(
 if (api === 'webgpu') { let leaving = false; addEventListener('pagehide', () => { leaving = true; }); /* Safari says `destroyed` also when its graphics process has gone, and this page never destroys the device. */ app.renderer.gpu.device.lost.then(() => leaving || startAgain()); } else app.canvas.addEventListener('webglcontextlost', startAgain);
 
 const atmosphere = createAtmosphere(), wanted = Number(params.get('hour') ?? atmosphere.hour); atmosphere.setHour(Number.isFinite(wanted) ? wanted : atmosphere.hour);
-const island = createIsland(app, { coder: await createCode(api), atmosphere, quality, width: innerWidth, height: innerHeight }), { camera } = island, controls = new OrbitControls(camera, app.canvas), walker = createWalker(camera, app.canvas);
+const island = createIsland(app, { coder: await loadCodes(api), atmosphere, quality, width: innerWidth, height: innerHeight }), { camera } = island, controls = new OrbitControls(camera, app.canvas), walker = createWalker(camera, app.canvas);
 Object.assign(controls, { enableDamping: true, minDistance: 5, maxDistance: 340, maxPolarAngle: 1.54 });
 
 /** Where the camera starts: `away` metres from the middle and `up` metres over it, with light from the side, and neither a mountain nor a wood in the way. */

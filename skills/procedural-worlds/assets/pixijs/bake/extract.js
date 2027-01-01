@@ -53,7 +53,7 @@ export function extract(renderer, source, geometry, { live, copies = true, known
       else if (field) { used.add(field); text = text.replace(word, `material.${field}`); }
       else if ((stage === 'fragment' || source.sighted) && u.name === 'cameraViewMatrix') text = text.replace(word, wgsl ? 'camera.uViewMatrix' : 'uViewMatrix');
       else if (stage === 'fragment' && u.name === 'cameraProjectionMatrix') text = text.replace(word, wgsl ? 'camera.uProjectionMatrix' : 'uprightProjection()');
-      // The size of the picture. Not uFrameSize of PixiJS 3D: that one counts pixels of CSS, and a fine screen has more. The function comes with waterBehind in island.js.
+      // The size of the picture. Not uFrameSize of PixiJS 3D: that one counts pixels of CSS, and a fine screen has more. The function comes with waterBehind in shade.js.
       else if (u.type === 'vec2' && u.node?.value?.x === 7 && u.node.value.y === 5) text = text.replace(word, 'pixelsBehind()');
       else if (u.node?.array || u.node?.isBufferNode) { const list = u.node.array ?? [], at = `${u.name}`; const words = list.map((_, i) => { const n = `list_${at}_${i}`.replace(/\W/g, '_'); fields[n] = { type: 'vec4<f32>', node: u.node, i }; return `material.${n}`; });  helpers.add(wgsl ? `var<private> LIST: array<vec4<f32>, ${list.length}>;` : `vec4 LIST[${list.length}];`); prepare = wgsl ? `LIST = array<vec4<f32>, ${list.length}>( ${words} );\n` : `${words.map((v, i) => `LIST[${i}] = ${v};`).join(' ')}\n`; text = text.replace(new RegExp(`\\b(?:object\\.)?${u.name}(?:\\.value)?`, 'g'), 'LIST'); }
       else if (/^camera\w*Matrix$/.test(u.name) || u.type === 'mat4') text = text.replace(word, unit);
@@ -101,7 +101,7 @@ export function extract(renderer, source, geometry, { live, copies = true, known
     if (wgsl) for (const n of Object.keys(types)) text = text.replace(new RegExp(`(?<![.\\w])${n}\\b`, 'g'), `input.${n}`); return text;
   };
   const cut = p.flow.search(/\n\s*CUTHERE = /); let look = varyIn(clean('fragment', p.flow.slice(0, cut)));
-  look = prepare + (source.before ?? '') + `${!/\bBASE\b/.test(look) ? '' : wgsl ? 'BASE = vec4<f32>( albedo, alpha );' : 'BASE = vec4( albedo, alpha );'}\n${look}\n`.replace(/\bfragCoord\b/g, 'input.position').replace(/\b(?:isFront|gl_FrontFacing)\b/g, 'true');
+  look = prepare + (source.wet ? 'SUNOPEN = SUNLIT;\n' : '') + `${!/\bBASE\b/.test(look) ? '' : wgsl ? 'BASE = vec4<f32>( albedo, alpha );' : 'BASE = vec4( albedo, alpha );'}\n${look}\n`.replace(/\bfragCoord\b/g, 'input.position').replace(/\b(?:isFront|gl_FrontFacing)\b/g, 'ISFRONT');
   const wrap = (vars, text) => `{\n${need(vars, text)}\n${text}\n}`;
   const end = (s) => look + s, codesP = clean('fragment', p.codes), names = Object.keys(pictures);
   const forward = wgsl ? '' : names.map((n) => `vec4 sample${n}( vec2 uv ); vec4 sample${n}Grad( vec2 uv, vec2 ddx, vec2 ddy ); vec4 sample${n}Direct( vec2 uv );`).join('\n');

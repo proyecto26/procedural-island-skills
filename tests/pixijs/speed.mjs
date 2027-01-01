@@ -8,7 +8,7 @@
 // Ends with 1 then, and with 2 if the computer was busy or on battery at the start or the work differs. One place takes about a minute; never run two at once, they share the graphics card. Results go to out/speed/.
 // Two ways that mislead: reading every picture back, and not only the last one of a block, measures how early an engine hands its work over, not how much it can draw; and more than one picture in a frame of the browser flatters three.js, which makes its shadows once in each.
 import { createHash } from 'node:crypto'; import { mkdir, readFile, writeFile } from 'node:fs/promises'; import { cpus, loadavg } from 'node:os';
-import { execFileSync } from 'node:child_process'; import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { execFileSync } from 'node:child_process'; import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const LIMIT = 1.3, LATE = 2, WORST = 33.4, asked = process.argv.slice(2), pick = (all) => { const own = asked.filter((a) => all.includes(a)); return own.length ? own : all; }, PLACES = ['street', 'inside', 'far', 'whale'], APIS = ['webgpu', 'webgl'], QUALITIES = ['high', 'medium', 'low'];
 const unknown = asked.filter((a) => ![...PLACES, ...APIS, ...QUALITIES, 'fault'].includes(a)); if (unknown.length) { console.log('not known:', unknown.join()); process.exit(2); }
 const fault = asked.includes('fault'), qualities = asked.some((a) => QUALITIES.includes(a)) ? pick(QUALITIES) : ['high', 'medium']; let bad = 0;

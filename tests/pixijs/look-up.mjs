@@ -1,5 +1,5 @@
 // look-up.mjs [api ...]: the same 1500 looks at the sky on foot, with three.js and with PixiJS. No part may be black in one and bright in the other, as a hole in the sky is. Serve the checkout of gh-pages first; SITE says where.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const at = process.env.SITE ?? 'http://localhost:8791/', FINE = Number(process.env.FINE ?? 1), N = 1500, b = await open(); let bad = 0;
 async function look(engine, api) {
   const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: FINE, reducedMotion: 'reduce' }); await p.goto(`${at}?quality=high&renderer=${api}${engine === 'pixi' ? '&engine=pixi&try' : ''}`); await p.waitForFunction(() => window.__READY__, null, { timeout: 60000 });

@@ -1,5 +1,5 @@
 // life.mjs [webgpu|webgl]: what happens to the app around the island: fingers, another size of window, another quality, a graphics card that gives up. Ends with 1 if anything is not as it should be.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const api = process.argv[2] ?? 'webgpu', wrong = [], b = await open(), must = (ok, what) => { console.log(ok ? 'ok   ' : 'WRONG', what); if (!ok) wrong.push(what); };
 const end = async () => { await Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]); console.log(api, wrong.length ? 'WRONG' : 'ok'); process.exit(wrong.length ? 1 : 0); }; setTimeout(() => { must(false, 'ready in time'); end(); }, 150000);
 const page = async (more, options) => {

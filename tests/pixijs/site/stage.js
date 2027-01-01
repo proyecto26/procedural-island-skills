@@ -1,7 +1,7 @@
 // The part of the public page that draws, with PixiJS 3D: it does what stage.js of the page does with three.js. All that is the same for both is in viewer.js there.
 import { Application, RendererType } from 'pixi.js';
 import { QUALITY } from '@engine/render/pipeline.js';
-import { codesFrom } from '@islands/code-baked.js';
+import { loadCodes } from '@ports/codes.js';
 import { createIsland } from '@islands/island.js';
 import { prepare } from '@islands/prepare.js';
 
@@ -11,7 +11,7 @@ export async function createStage({ parent, camera, atmosphere, quality, prefer 
   const app = new Application(); await app.init({ width: 2, height: 2, autoDensity: true, preference: prefer, antialias: QUALITY[quality].samples > 0, useBackBuffer: true, powerPreference: 'high-performance', backgroundColor: 0xbcd9e6 }).catch((cause) => { throw new Error('No graphics card can be used', { cause }); });
   const { renderer, canvas } = app, webgpu = renderer.type === RendererType.WEBGPU, { gl } = renderer; app.ticker.stop();
   if (gl && !['EXT_color_buffer_float', 'EXT_color_buffer_half_float'].some((name) => gl.getExtension(name))) throw new Error('This graphics card cannot draw into half-float pictures');
-  const from = new URL(`code-${webgpu ? 'webgpu' : 'webgl'}.json`, import.meta.url), got = await fetch(from); if (!got.ok) throw new Error(`No shaders at ${from}: ${got.status}`); const coder = codesFrom(await got.json());
+  const coder = await loadCodes(webgpu ? 'webgpu' : 'webgl');
   let stopped = false, leaving = false; const stop = () => { if (stopped || leaving) return; stopped = true; onStop?.({ api: webgpu ? 'WebGPU' : 'WebGL' }); }; addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
   if (webgpu) renderer.gpu.device.lost.then(stop); else canvas.addEventListener('webglcontextlost', stop);
   parent.prepend(canvas);

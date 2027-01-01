@@ -4,7 +4,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js';
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js';
 import { FrameGraphTask } from '@babylonjs/core/FrameGraph/frameGraphTask.js';
-import { inside } from './shade.js';
+import { inside } from '@ports/light.js';
 import { SUN, TYPES } from './surface.js';
 
 const HALF = 2, RGBA = 5, LINEAR = 2, NEAREST = 1;
@@ -39,8 +39,8 @@ export function effectOf(engine, name, it, { end = '', given = '', varyings = ''
 
 /** One pass of the engine. `reads` names its pictures: a handle of the frame graph, or a function that gives a texture. `part` is its size, in hundredths of the screen. */
 export class IslandTask extends FrameGraphTask {
-  constructor(graph, name, it, reads, { part = 100, to, end } = {}) {
-    super(name, graph); Object.assign(this, { reads, part, to, made: effectOf(graph.engine, name, it, { end }) }); this.outputTexture = graph.textureManager.createDanglingHandle();
+  constructor(graph, name, it, reads, { part = 100, to } = {}) {
+    super(name, graph); Object.assign(this, { reads, part, to, made: effectOf(graph.engine, name, it) }); this.outputTexture = graph.textureManager.createDanglingHandle();
   }
   getClassName() { return 'IslandTask'; }
   isReady() { return this.made.wrapper.isReady(); }

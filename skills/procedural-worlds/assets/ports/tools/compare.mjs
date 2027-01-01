@@ -1,6 +1,4 @@
-// compare.mjs name ...: how far the picture of PixiJS (out/<name>-pixi.png) is from that of three.js (out/<name>-three.png). Ends with 1 past the limits.
-// Both are first made four times smaller, so that a leaf that has moved by a pixel does not count, but a wall of another colour does.
-// `a:b` compares two files given by their names without .png.
+// How far two pictures are from each other. Both are first made four times smaller, so that a leaf that has moved by a pixel does not count, but a wall of another colour does.
 import { readFile } from 'node:fs/promises'; import { inflateSync } from 'node:zlib';
 export const LIMITS = { psnr: 36, mean: 2.5, worst: 9, patch: 20 }, SHRINK = 4, NX = 8, NY = 5;
 export async function picture(file) {
@@ -19,7 +17,12 @@ export async function compare(one, two) {
 }
 export const within = (r) => r.psnr >= LIMITS.psnr && r.mean <= LIMITS.mean && r.worst <= LIMITS.worst && r.patch <= LIMITS.patch;
 export const tell = (r) => `${r.psnr.toFixed(1)} dB, regions ${r.mean.toFixed(1)}, worst ${r.worst.toFixed(1)} at ${r.at} by ${r.tone}, patch ${r.patch.toFixed(0)} at ${r.spot}`;
-if (process.argv[1] === import.meta.filename) {
-  let bad = process.argv.length > 2 ? 0 : 1; if (bad) console.log('nothing to compare'); for (const name of process.argv.slice(2)) try { const [x, y] = name.includes(':') ? name.split(':') : [`${name}-three`, `${name}-pixi`], r = await compare(`${import.meta.dirname}/out/${x}.png`, `${import.meta.dirname}/out/${y}.png`), ok = within(r); if (!ok) bad++; console.log(ok ? 'same ' : 'DIFFERS', name.padEnd(24), tell(r)); } catch (e) { bad++; console.log('DIFFERS', name, e.message); }
-  process.exit(bad ? 1 : 0);
+/** Compares pictures in the folder `out` by their names and tells of each. Gives how many are past the limits. */
+export async function judge(out, own, names) {
+  let bad = names.length ? 0 : 1; if (bad) console.log('nothing to compare');
+  for (const name of names) try {
+    const [x, y] = name.includes(':') ? name.split(':') : [`${name}-three`, `${name}-${own}`], r = await compare(`${out}/${x}.png`, `${out}/${y}.png`), ok = within(r); if (!ok) bad++;
+    console.log(ok ? 'same ' : 'DIFFERS', name.padEnd(24), tell(r));
+  } catch (e) { bad++; console.log('DIFFERS', name, e.message); }
+  return bad;
 }

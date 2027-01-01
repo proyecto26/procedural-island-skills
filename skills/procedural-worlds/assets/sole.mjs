@@ -10,8 +10,9 @@ export async function soleOf(here, find) {
   const TSL = await names(from.resolve('three/tsl')), CORE = new Set(await names(core)), GPU = (await names(from.resolve('three/webgpu'))).filter((n) => !CORE.has(n) && n !== 'TSL');
   return { name: 'sole', setup(b) {
   find(b); b.onResolve({ filter: /^three$/ }, () => ({ path: core })); const own = (path) => ({ path, namespace: 'sole', sideEffects: false });
-  b.onResolve({ filter: /^three\/(webgpu|tsl)$|^three\/addons\/tsl\// }, ({ path }) => own(path)); b.onResolve({ filter: /^nothing$/ }, () => own('nothing')); b.onResolve({ filter: /^\.\/code\.js$/ }, () => ({ path: `${here}/src/code-baked.js` })); b.onResolve({ filter: /^\.\/reference\.js$/ }, () => own('reference'));
-  b.onLoad({ filter: /.*/, namespace: 'sole' }, ({ path }) => ({ resolveDir: here, contents: path === 'nothing' ? nothing : path === 'reference' ? 'export const createThree = () => null;'
+  b.onResolve({ filter: /^three\/(webgpu|tsl)$|^three\/addons\/tsl\// }, ({ path }) => own(path)); b.onResolve({ filter: /^nothing$/ }, () => own('nothing')); // The test page then reads the shaders that are there, and has no picture of three.js.
+  b.onResolve({ filter: /^\.\/(code|reference)\.js$/ }, ({ path }) => own(path.slice(2, -3)));
+  b.onLoad({ filter: /.*/, namespace: 'sole' }, ({ path }) => ({ resolveDir: here, contents: path === 'nothing' ? nothing : path === 'reference' ? 'export const createThree = () => null;' : path === 'code' ? `export { loadCodes as createCode } from '${here}/../ports/codes.js';`
     : path === 'three/tsl' ? `import { none, value } from 'nothing';\n${TSL.map((n) => `export const ${n} = ${{ uniform: '(v) => value({ value: v })', texture: '(v) => value({ value: v })', uniformArray: '(v) => value({ array: v, value: v })' }[n] ?? 'none'};`).join('\n')}`
       : path === 'three/webgpu' ? `import { none } from 'nothing';\nexport * from '${core}';\nimport { Material, MeshStandardMaterial, MeshBasicMaterial } from '${core}';
 const nodes = (Of) => class extends Of { isNodeMaterial = true; colorNode = null; positionNode = null; normalNode = null; fragmentNode = null; vertexNode = null; emissiveNode = null; roughnessNode = null; outputNode = null; };

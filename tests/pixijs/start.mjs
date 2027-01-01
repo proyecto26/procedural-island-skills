@@ -1,7 +1,7 @@
-// start.mjs [webgpu|webgl] [openings] [quality] [fault]: from opening the public page to the first picture that answers, with each engine, in Chrome on this computer. Cold is a browser with an empty profile, warm the same page again in that browser. Serve the checkout of gh-pages first, as for site.mjs.
+// start.mjs [webgpu|webgl] [openings] [quality] [fault]: from opening the public page to the first picture that answers, with each engine, in Chrome on this computer. Cold is a browser with an empty profile, warm the same page again in that browser. Serve the checkout of gh-pages first, as for ../site/look.mjs.
 // A picture counts when five frames in a row were drawn in time, the middle of the page shows an island and not one plain colour, and the view turns when somebody drags it. The page has to say that it draws with the engine and the API that were asked for.
 // macOS keeps compiled shaders of its own too, so only the first opening after a change of shaders is cold all through. It fails over LIMIT times three.js, or when one opening of either does not come to such a picture. `fault` hides the picture, and has to be found.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'; import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises'; import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const asked = process.argv.slice(2), fault = asked.includes('fault'), [api = 'webgpu', times = '5', quality = 'high'] = asked.filter((a) => a !== 'fault'), LIMIT = 1.3, site = process.env.SITE ?? 'http://localhost:8791/', early = await readFile(new URL('watch-start.js', import.meta.url), 'utf8'), got = { pixi: { cold: [], warm: [] }, three: { cold: [], warm: [] } }, all = []; let bad = 0;
 const part = (a, k = 0.5) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * k))];
 async function opening(c, engine) {

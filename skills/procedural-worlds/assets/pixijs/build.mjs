@@ -2,7 +2,7 @@
 // node build.mjs pages: makes out/page.js, which draws with three.js too, translates the code and compares. In the package nothing of three.js is left but its shapes and its arithmetic.
 import { soleOf } from '../sole.mjs'; import { build } from 'esbuild'; import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'; import { resolve } from 'node:path';
 const here = import.meta.dirname; export const engine = resolve(here, '../engine/src');
-const PLACES = { '@engine': engine, '@islands': `${here}/src`, '@bake': `${here}/bake` }, find = (b) => b.onResolve({ filter: /^@(engine|islands|bake)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) }));
+const PLACES = { '@engine': engine, '@ports': resolve(here, '../ports'), '@islands': `${here}/src`, '@bake': `${here}/bake` }, find = (b) => b.onResolve({ filter: /^@(engine|ports|islands|bake)\// }, ({ path }) => ({ path: path.replace(/^@\w+/, (p) => PLACES[p]) }));
 export const both = { bundle: true, format: 'esm', sourcemap: false, logLevel: 'error', target: 'es2022', nodePaths: [`${here}/node_modules`] };
 export const one = { name: 'one', setup(b) { find(b); b.onResolve({ filter: /^three(\/|$)/ }, ({ path, pluginData }) => (pluginData ? undefined : b.resolve(path, { resolveDir: here, kind: 'import-statement', pluginData: true }))); } };
 export const sole = await soleOf(here, find);

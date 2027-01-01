@@ -1,42 +1,8 @@
-// Turns the passes of the engine, which are written in TSL, into render passes of PixiJS 3D.
-import * as THREE from 'three/webgpu';
+// The passes of the engine, drawn by PixiJS 3D.
 import * as P3 from '@pixi/3d';
 import { BindGroup, State, Texture, TextureStyle, UniformGroup } from 'pixi.js';
-import { Fn, property, vec4 } from 'three/tsl';
-import { details } from '@engine/render/detail.js';
 
-const RESULT = property('vec4', 'RESULT'), TYPES = { float: 'f32', int: 'i32', vec2: 'vec2<f32>', vec3: 'vec3<f32>', color: 'vec3<f32>', vec4: 'vec4<f32>', mat4: 'mat4x4<f32>' };
 const flat = (v) => (typeof v === 'number' || Array.isArray(v) ? v : v.isMatrix4 ? v.elements : v.toArray());
-/** A picture that stands for one that PixiJS 3D has: its name is what the code calls it. */
-export const stand = (name) => Object.assign(name === 'Sun' ? new THREE.Data3DTexture(new Uint8Array(32), 2, 2, 2) : new THREE.DataTexture(new Uint8Array(4), 1, 1), { name, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
-
-export function extractPass(renderer, node, own = {}) {
-  const wgsl = Boolean(renderer.backend.isWebGPUBackend); let b;
-  const material = Object.assign(new THREE.NodeMaterial(), { ...own, fog: false, lights: false, fragmentNode: Fn((builder) => { b = builder; RESULT.assign(vec4(node)); return RESULT; })() }), quad = new THREE.QuadMesh(material), target = new THREE.RenderTarget(7, 5);
-  renderer.setRenderTarget(target); renderer.render(quad, quad.camera); renderer.setRenderTarget(null);
-  const shader = b.fragmentShader, main = wgsl ? shader.search(/@fragment\s/) : shader.search(/void main\s*\(/), codes = shader.indexOf('// codes'), start = shader.indexOf('// code\n', main) + 8, vars = shader.indexOf('// vars');
-  let flow = shader.slice(start), list = shader.slice(vars + 7, codes < 0 ? main : codes), code = codes < 0 ? '' : shader.slice(codes + 8, main); const last = flow.lastIndexOf('RESULT = '); flow = flow.slice(0, flow.indexOf(';', last) + 1);
-  const fields = {}, pictures = {};
-  const clean = (text) => {
-    for (const u of [...b.uniforms.fragment]) {
-      const word = new RegExp(`\\b(?:render\\.|object\\.)?${u.name}\\b`, 'g'); if (!word.test(text)) continue; word.lastIndex = 0; const { node } = u;
-      if (node?.isTextureNode || u.type?.includes?.('exture')) { const map = node.value, { detail, waves, heaps } = details(), name = map === detail ? 'Detail' : map === waves ? 'Waves' : map === heaps ? 'Heaps' : map.name; pictures[name] = map;
-        text = text.replace(wgsl ? new RegExp(`textureSample(?:Level)?\\( ${u.name}, ${u.name}_sampler, `, 'g') : new RegExp(`texture(?:Lod)?\\( ${u.name}, `, 'g'), `see${name}( `); continue; }
-      // Three.js gives the size of the picture no name, so it is known by that of the one drawn here.
-      if (u.type === 'vec2' && node?.value?.x === 7 && node.value.y === 5) { text = text.replace(word, wgsl ? 'fx.uTarget' : 'uTarget'); continue; }
-      if (node?.isBufferNode || node?.array) { const name = `list${node.id}`; fields[name] = { type: 'vec4<f32>', size: node.array.length, node }; text = text.replace(new RegExp(`\\b(?:object\\.)?${u.name}(?:\\.value)?(?=\\s*\\[)`, 'g'), wgsl ? `fx.${name}` : name); continue; }
-      if (u.type === 'uint' || u.type === 'bool') { text = text.replace(word, u.type === 'uint' ? `${Number(node.value)}u` : String(Boolean(node.value))); continue; }
-      if (!TYPES[u.type]) { console.log('pass uniform?', u.name, u.type); continue; }
-      const name = `u${node.id}`; fields[name] = { type: TYPES[u.type], node }; text = text.replace(word, wgsl ? `fx.${name}` : name);
-    }
-    // What reads a picture at a level ends with its number.
-    for (let at = text.search(/\bsee[A-Z]\w*\( /); at >= 0;) { let deep = 0, i = text.indexOf('(', at); const from = i; do { if (text[i] === '(') deep++; if (text[i] === ')') deep--; i++; } while (deep); const inside = text.slice(at, i).replace(/, 0(?:\.0)? \)$/, ' )'); text = text.slice(0, at) + inside + text.slice(i); const next = text.slice(from + 1).search(/\bsee[A-Z]\w*\( /); at = next < 0 ? -1 : from + 1 + next; }
-    return text.replace(/\bfragCoord\b/g, 'input.position').replace(/\( uTarget\.y - gl_FragCoord\.xy\.y \)/g, '( rowOf( gl_FragCoord.y / uTarget.y ) * uTarget.y )');
-  };
-  flow = clean(flow); code = clean(code);
-  const vars2 = list.split('\n').map((l) => l.trim()).filter((l) => /;$/.test(l)).map((l) => l.replace('var<private>', 'var')).join('\n');
-  material.dispose(); target.dispose(); return { wgsl, code, body: `${vars2}\n${flow}`, fields, pictures: Object.keys(pictures), raw: shader };
-}
 
 // With WebGL PixiJS may keep pictures upside down; the projection of the camera tells which way.
 const ROW = 'float rowOf(float y) { return uProjectionMatrix[1].y > 0.0 ? 1.0 - y : y; }\n';
@@ -64,9 +30,9 @@ const template = { bindGroups: [{ name: 'global', ubo: true }, 'camera', 'fx'], 
 @fragment fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> { {{fragmentMain}} }`,
 gl: { vertex: '#version 300 es\n{{header}}\nvoid main() { gl_Position = vec4(aPosition, 0.0, 1.0); }', fragment: '#version 300 es\n{{header}}\nout vec4 fragColor;\nvoid main() { {{main}} }' } };
 
-/** One of our passes. `from` names what it reads: handles of the render graph, or textures of PixiJS that repeat. */
+/** One of our passes. `from` names what it reads: handles of the render graph, or textures of PixiJS that repeat. `end` is code that goes after it. */
 export class IslandPass extends P3.RenderPass {
-  constructor(renderer, name, baked, from, to) {
+  constructor(renderer, name, baked, from, to, end = '') {
     // PixiJS knows a group of uniforms by the names and types in it, not by the length of its lists, and writes a short list as the long one it saw first: a change from high to low quality was black. So the length is in the name.
     const it = { ...baked, fields: {} }; for (const [n, f] of Object.entries(baked.fields)) { const own = f.size ? `${n}_${f.size}` : n; it.fields[own] = f; if (f.size) for (const k of ['code', 'body']) it[k] = it[k].replaceAll(new RegExp(`\\b${n}\\b`, 'g'), own); }
     super({ renderer, name, bit: P3.RenderPassBit.NONE }); this.it = it; this.from = from; this.to = to; const kind = (n) => (n === 'Depth' ? DEPTH : n === 'Sun' ? SUN(from.Sun) : COLOR(n, from[n].source)), lang = it.wgsl ? 'gpu' : 'gl', header = (it.wgsl ? '' : ROW) + it.pictures.map((n) => kind(n)[lang]).join('\n') + it.code;
@@ -75,7 +41,7 @@ export class IslandPass extends P3.RenderPass {
     for (const [n, { type, size }] of Object.entries(it.fields)) structure[n] = { type, ...(size && { size }), value: size ? new Float32Array(size * 4) : type === 'f32' || type === 'i32' ? 0 : new Float32Array({ 'vec2<f32>': 2, 'vec3<f32>': 3, 'vec4<f32>': 4 }[type] ?? 16) };
     this.uniforms = new UniformGroup(structure); const fx = {}, entries = { fx: this.uniforms }; for (const [n, { type }] of Object.entries(structure)) { const size = it.fields[n]?.size; fx[n] = size ? `array<${type}, ${size}>` : type; }
     for (const n of it.pictures) { if (n === 'Sun') continue; if (n === 'Depth') { fx.tDepth = it.wgsl ? 'texture_depth_2d' : 'texture_2d<f32>'; entries.tDepth = P3.DEPTH_VIEW_PLACEHOLDER; } else { fx[`t${n}`] = 'texture_2d<f32>'; fx[`t${n}Sampler`] = 'sampler'; entries[`t${n}`] = from[n].source ?? Texture.WHITE.source; entries[`t${n}Sampler`] = from[n].source?.style ?? new TextureStyle({ scaleMode: 'linear', addressMode: 'clamp-to-edge' }); } }
-    this.fx = new BindGroup(entries); const text = `${it.body}\n${it.wgsl ? 'return RESULT;' : 'fragColor = RESULT;'}`;
+    this.fx = new BindGroup(entries); const text = `${it.body}\n${end}${it.wgsl ? 'return RESULT;' : 'fragColor = RESULT;'}`;
     this.bit3d = { name: `island_${name}`, attributes: { aPosition: 'float32x2' }, bindings: { fx }, [lang]: it.wgsl ? { header, fragment: { main: text } } : { fragment: { header, main: text } } };
   }
   setup(b) { for (const n of this.it.pictures) if (n !== 'Sun' && !this.from[n].source) b.sample(this.from[n], { group: this.fx, slot: `t${n}` }); if (this.to) b.writeColor(this.to); else b.writeColor(b.defaultColor); }

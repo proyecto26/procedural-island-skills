@@ -1,5 +1,5 @@
 // leaks.mjs [webgpu|webgl]: ten rounds through the islands. What lives on the graphics card and in the script after the last round has to be what it was after the second. Ends with 1 if not, or if a number is missing.
-import { chromium } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const api = process.argv[2] ?? 'webgpu', ROUNDS = 10, count = () => {
   const L = window.LIVE = { buffers: 0, textures: 0, bytes: 0, made: 0 }, size = new WeakMap(), born = (kind, o, n = 0) => { if (!o) return o; L[kind]++; L.made++; L.bytes += n; size.set(o, [kind, n]); return o; }, gone = (o) => { const s = o && size.get(o); if (!s) return; size.delete(o); L[s[0]]--; L.bytes -= s[1]; };
   const PX = { rgba16float: 8, rgba32float: 16, rgba32uint: 16, r8unorm: 1 }, wrap = (P, n, f) => { const old = P[n]; P[n] = function (...a) { return f.call(this, old, a); }; };
@@ -12,7 +12,7 @@ const api = process.argv[2] ?? 'webgpu', ROUNDS = 10, count = () => {
   wrap(G, 'bindBuffer', function (f, a) { bound.set(a[0], a[1]); return f.apply(this, a); }); wrap(G, 'bufferData', function (f, a) { const o = bound.get(a[0]), s = o && size.get(o); if (s) { const n = typeof a[1] === 'number' ? a[1] : a[1]?.byteLength ?? 0; L.bytes += n - s[1]; s[1] = n; } return f.apply(this, a); });
   for (const n of ['deleteBuffer', 'deleteTexture']) wrap(G, n, function (f, a) { gone(a[0]); return f.apply(this, a); });
 };
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--use-angle=metal'] }), p = await b.newPage({ viewport: { width: 900, height: 600 } }), wrong = []; p.on('pageerror', (e) => wrong.push(e.message)); await p.addInitScript(count);
+const b = await open(), p = await b.newPage({ viewport: { width: 900, height: 600 } }), wrong = []; p.on('pageerror', (e) => wrong.push(e.message)); await p.addInitScript(count);
 await p.goto(`http://localhost:5694/app.html?still=1&quality=low&api=${api}`); await p.waitForFunction(() => window.READY, null, { timeout: 60000 }); const cdp = await p.context().newCDPSession(p), rows = [];
 for (let i = 1; i <= ROUNDS; i++) {
   await p.evaluate(async () => { const go = () => { const w = window.__WORLD__; for (let k = 0; k < 4; k++) { w.step(0.05); w.app.render(); } }; for (const r of ['town', 'alpine', 'village']) { await window.__WORLD__.show(r, 7); go(); } });

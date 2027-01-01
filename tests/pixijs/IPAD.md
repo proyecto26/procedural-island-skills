@@ -15,7 +15,7 @@ Device: iPad Pro 12.9 (6th generation, M2), iPadOS 27.2.1, Safari 27.2, driven b
 
 ## Changed so far
 - `src/prepare.js`: all pipelines are made with `createRenderPipelineAsync` in a picture that draws nothing; afterwards everything is drawn. Did not cure it.
-- `src/island.js`, `CAREFUL` (Safari 27): culling by the processor, since `ComputeSystemGpu.renderEnd` of @pixi/3d submits in every picture while the pass is open; textures are sent before a picture begins; no smaller sizes are drawn of a texture that is still empty. `submits.mjs` counts submits during an open pass in Chrome: 409 before, 0 now, in a whole visit. Published, and the iPad still lost the device in 5 of 8 openings, and is as slow.
+- `src/careful.js`, `CAREFUL` (Safari 27): culling by the processor, since `ComputeSystemGpu.renderEnd` of @pixi/3d submits in every picture while the pass is open; textures are sent before a picture begins; no smaller sizes are drawn of a texture that is still empty. `submits.mjs` counts submits during an open pass in Chrome: 409 before, 0 now, in a whole visit. Published, and the iPad still lost the device in 5 of 8 openings, and is as slow.
 - The app starts again with WebGL 2 on every loss of the device that it did not cause.
 
 - A loss while the shaders are made left the app waiting for ever, as Safari tells of it only when it is asked for something. `prepare` now asks once a second, and the app goes on with WebGL 2. `stuck.mjs` plays such a loss in Chrome.

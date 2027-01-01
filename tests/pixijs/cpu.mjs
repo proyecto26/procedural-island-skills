@@ -1,5 +1,5 @@
 // cpu.mjs [webgl|webgpu] [quality] [place]: where the script of a picture spends its time with PixiJS.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const [api = 'webgl', quality = 'high', at = 'far', who = 'pixi'] = process.argv.slice(2), b = await open(['--disable-frame-rate-limit', '--disable-gpu-vsync']), p = await b.newPage();
 await p.goto(`http://localhost:5694/index.html?at=${at}&api=${api}&quality=${quality}&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
 const run = (n) => p.evaluate(async ([n, who]) => { const { island, spot } = V, frame = window.F ??= await REF(), all = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); const t = performance.now(), s = spot.seconds + (window.K = (window.K ?? 0) + 1) / 60; if (who === 'pixi') { island.update(s, { ...spot, passed: 1 / 60 }); all.push([performance.now() - t]); APP.render(); all.at(-1).push(performance.now() - t); } else { frame(s, undefined, V.density); all.push([0, performance.now() - t]); } } const mid = (k) => all.map((a) => a[k]).sort((x, y) => x - y)[n >> 1]; return [mid(0), mid(1)]; }, [n, who]);

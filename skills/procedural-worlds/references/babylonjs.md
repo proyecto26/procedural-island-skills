@@ -50,7 +50,7 @@ engine.runRenderLoop(() => {
 
 `recipe` is `village`, `town`, `alpine` or `volcanic`, and `quality` is `low`, `medium` or `high`. For another quality, dispose of the island and create it again.
 
-The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black. They throw shadows on the island; a mesh with `metadata: { castsShadow: false }` does not.
+The scene becomes right-handed, as in three.js: 1 is a metre, y points up, and what looks ahead looks to -z. Set up your own meshes after `createIslands`, or set `scene.useRightHandedSystem = true` before. `dispose()` puts that setting back as it was. Give them a `PBRMaterial`: a `StandardMaterial` takes no light from the sky, so its shaded side stays black. They throw shadows on the island; a mesh with `metadata: { castsShadow: false }` does not.
 
 `assets/babylonjs/example` is a small game with five coins to pick up:
 
@@ -75,9 +75,9 @@ The patterns of the surfaces are written once, in the shader language of three.j
 Then compare both renderers, side by side:
 
 ```bash
-npm run serve &                                              # shot.mjs waits for it
-node shot.mjs "at=street&api=webgpu&quality=high" street     # out/street-three.png and out/street-babylon.png
-node compare.mjs street                                      # fails when they are too far from each other
+npm run serve &                                              # the next line waits for it
+node tools.mjs shot "at=street&api=webgpu&quality=high" street   # out/street-three.png and out/street-babylon.png
+node tools.mjs compare street                                    # fails when they are too far from each other
 node play.mjs "api=webgpu" game                              # the package alone, as a game has it: out/game.png
 ```
 

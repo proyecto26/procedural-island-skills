@@ -6,7 +6,7 @@ import { Scene } from '@babylonjs/core/scene.js';
 import { generateWorld } from '@engine/world/generate.js';
 import { buildWorld } from '@engine/world/build.js';
 import { createAtmosphere } from '@engine/render/sky.js';
-import { createCode } from '@pixijs/src/code-baked.js';
+import { loadCodes } from '@ports/codes.js';
 import { createThree } from '@pixijs/bake/reference.js';
 import { stand } from '@pixijs/bake/spots.js';
 import { createIsland } from '../src/island.js';
@@ -16,7 +16,7 @@ const W = Math.round(1200 * number('size', 1)), H = Math.round(W * 0.6), log = (
 const canvas = Object.assign(document.createElement('canvas'), { id: 'babylon', width: W, height: H }); canvas.style.cssText = `width:${W}px;height:${H}px`; document.body.append(canvas);
 const engine = api === 'webgpu' ? new WebGPUEngine(canvas, { antialias: false, enableAllFeatures: true }) : new Engine(canvas, false, { preserveDrawingBuffer: true, antialias: false }); await engine.initAsync?.(); engine.useReverseDepthBuffer = false; if (params.has('blocks')) engine.disableUniformBuffers = false; if (params.has('loose')) engine.compatibilityMode = false;
 const scene = new Scene(engine), atmosphere = createAtmosphere({ hour: number('hour', 15.5) }), world = generateWorld(text('world', 'village'), number('seed', 26)), view = buildWorld(world, { atmosphere });
-const three = params.has('quick') ? null : await createThree(api, [W, H]), coder = await createCode(api);
+const three = params.has('quick') ? null : await createThree(api, [W, H]), coder = await loadCodes(api);
 const island = await createIsland(scene, { coder, atmosphere, quality, width: W, height: H }), { camera } = island, spot = stand(text('at', 'street'), { world, view, atmosphere }), { seconds } = spot;
 if (params.has('reach')) spot.reach = number('reach', spot.reach);
 camera.position.copy(spot.position); camera.lookAt(spot.target); camera.updateMatrixWorld();
@@ -24,9 +24,7 @@ const GRASS = { low: 0.35, medium: 0.7, high: 1 }[quality]; for (let i = 0; i < 
 const draw = () => { engine.beginFrame(); scene.render(); engine.endFrame(); }; Object.assign(window, { draw, THREE, scene, engine, V: { world, view, camera, atmosphere, island, spot } });
 let again = null; if (three) { again = await three.reference({ atmosphere, view, world, camera, quality, ...spot }); await pause(); }
 window.AGAIN = again; log('shown', JSON.stringify(island.show(world, view))); await island.update(seconds, { ...spot, passed: 60 });
-// By the clock: a busy computer draws many pictures before all programs are ready.
-for (let i = 0, from = performance.now(); performance.now() - from < 45000; i++) { draw(); await pause(); if (i > 5 && island.isReady()) break; }
-if (!island.isReady()) log('WRONG not ready');
+await island.settle(() => { island.update(seconds, { ...spot, passed: 60 }); draw(); });
 for (let i = 0; i < 4; i++) { await island.update(seconds, { ...spot, passed: 60 }); draw(); await pause(); }
 log('ready', island.isReady(), JSON.stringify(island.counts), 'draws', engine._drawCalls?.current); draw();
 if (params.has('speed') && again) {

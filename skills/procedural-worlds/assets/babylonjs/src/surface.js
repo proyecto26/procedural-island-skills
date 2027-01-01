@@ -4,6 +4,7 @@ import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js';
 import { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer.js';
 import { SHARED } from '@engine/render/detail.js';
+import { LIVE } from '@ports/codes.js';
 
 /** The types of the translated code: as WGSL and GLSL write them, and how many numbers they hold. */
 export const TYPES = { f32: ['f32', 'float', 1], i32: ['i32', 'int', 1], 'vec2<f32>': ['vec2f', 'vec2', 2], 'vec3<f32>': ['vec3f', 'vec3', 3], 'vec4<f32>': ['vec4f', 'vec4', 4], 'mat4x4<f32>': ['mat4x4f', 'mat4', 16], float32: ['f32', 'float', 1], float32x2: ['vec2f', 'vec2', 2], float32x3: ['vec3f', 'vec3', 3], float32x4: ['vec4f', 'vec4', 4] };
@@ -48,13 +49,13 @@ const WORDS = {
 /** Translated code with the names of Babylon.js in it. */
 export const worded = (wgsl, part, code = '') => { const w = WORDS[wgsl ? 'wgsl' : 'glsl']; return [...w[part], ...w.both].reduce((text, [from, to]) => text.replace(from, to), code); };
 
-const programs = new Map();
+const programs = new Map(); let made = 0;
 /**
  * What is the same for every surface and changes with each picture: the clock, the clouds and the cameras. It has a block of its own, written once in a picture. Among the numbers of
  * each material it would have them all sent again, for every mesh.
  */
 const MOMENT = { islandView: 'mat4x4<f32>', islandLens: 'mat4x4<f32>', sunSees: 'mat4x4<f32>', uClouds: 'vec3<f32>', cloudsAir: 'vec3<f32>', aroundNow: 'vec3<f32>', uClock: 'f32', uDark: 'f32', uThin: 'f32', uInside: 'f32', uWind: 'f32' };
-export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, { uTime: 'uClock', uNight: 'uDark' }[k] ?? k]));
+export const SAME = new Map(Object.entries(SHARED).map(([k, node]) => [node, LIVE.get(node) ?? k]));
 const BLOCK = 'IslandMoment', OFTEN = new RegExp(`\\buniforms\\.(${Object.keys(MOMENT).join('|')})\\b`, 'g');
 const momentOf = (wgsl) => (wgsl ? `struct ${BLOCK}Numbers { ${Object.entries(MOMENT).map(([n, t]) => `${n}: ${t},`).join(' ')} };\nvar<uniform> ${BLOCK}: ${BLOCK}Numbers;` : `layout(std140) uniform ${BLOCK} { ${Object.entries(MOMENT).map(([n, t]) => `highp ${TYPES[t][1]} ${n};`).join(' ')} };`);
 /** The block for one scene. `values` gives each number by its name. Call `write` before the first surface of a picture is drawn. */
@@ -69,11 +70,12 @@ export function createMoment(engine, values) {
 }
 
 /**
- * What all materials of one kind share: their code for Babylon.js. `it` is an entry of code.js or code-baked.js, or null for a plain thing. `light` comes from shade.js. In `options`,
+ * What all materials of one kind share: their code for Babylon.js. `it` is an entry of ports/codes.js, or null for a plain thing. `light` comes from shade.js. In `options`,
  * `tint` says that every copy has a colour, `mark` is what goes into the alpha of the picture, `leaf` cuts out leaves, and `unlit` leaves the colour as it is.
  */
 export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', leaf = false, unlit = false, shine = false, far = false, blend = false, wet = false, sunny = false, dark = false, blocks = true, coded = Boolean(it) } = {}) {
-  const key = `${wgsl}:${blocks}:${id}`; if (programs.has(key)) return programs.get(key);
+  // Another game on the page may have brought other shaders.
+  const key = `${wgsl}:${blocks}:${id}`, before = programs.get(key); if (before && before.it?.vertex === it?.vertex && before.it?.fragment === it?.fragment) return before.program;
   const k = wgsl ? 0 : 1, v3 = wgsl ? 'vec3f' : 'vec3', v4 = wgsl ? 'vec4f' : 'vec4', own = (type, name, value) => (wgsl ? `var ${name}: ${TYPES[type][0]} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`);
   const fix = (type, name, value) => (wgsl ? `let ${name} = ${value};` : `${TYPES[type][1]} ${name} = ${value};`), varying = (name, type) => (wgsl ? `varying ${name}: ${TYPES[type][0]};` : `varying ${TYPES[type][1]} ${name};`), attribute = (name, type) => (wgsl ? `attribute ${name}: ${TYPES[type][0]};` : `attribute ${TYPES[type][1]} ${name};`);
   const at = (name) => (wgsl ? `fragmentInputs.${name}` : name), to = (name) => (wgsl ? `vertexOutputs.${name}` : name), from = (name) => (wgsl ? `vertexInputs.${name}` : name), held = (name) => (wgsl ? `uniforms.${name}` : name);
@@ -89,7 +91,7 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
   // Roughness as three.js has it: never quite smooth, and more where the surface turns away within a pixel.
   const turn = (d) => `abs(${wgsl ? `dpd${d}` : `dFd${d}`}(${at('vNormalW')}))`, extra = coded && !leaf ? `islandRough = rough;${shine ? ' islandShine = shine;' : ''}` : '';
   fragment.CUSTOM_FRAGMENT_BEFORE_LIGHTS = [own('f32', 'islandRough', '-1.0'), own('vec3<f32>', 'islandShine', `${v3}(0.0)`), fix('vec3<f32>', 'islandTurn', `max(${turn('x')}, ${turn('y')})`),
-    it ? `${wet ? `PIXEL = ${wgsl ? 'fragmentInputs.position' : 'gl_FragCoord'}; PIXEL.y = pixelsBehind().y - PIXEL.y;` : ''}{ ${own('vec3<f32>', 'albedo', `surfaceAlbedo${tint ? ` * ${at('vTint')}.rgb` : ''}`)} ${own('vec3<f32>', 'normal', `normalize(${at('vNormalW')})`)}\n${worded(wgsl, 'fragment', it.fragment.replace(/\b(f32|float)\( true \)/g, `$1(${wgsl ? 'fragmentInputs.frontFacing' : 'gl_FrontFacing'})`).replace(/SUNOPEN = calculateShadow\([^;]*\);/, `SUNOPEN = ${sunny ? `seeSunSoft(${at('vPositionW')}, PIXEL.xy)` : '1.0'};`)).replace('EXTRA', extra)}\nsurfaceAlbedo = albedo; normalW = normal; }` : tint ? `surfaceAlbedo *= ${at('vTint')}.rgb;` : '',
+    it ? `${wet ? `PIXEL = ${wgsl ? 'fragmentInputs.position' : 'gl_FragCoord'}; PIXEL.y = pixelsBehind().y - PIXEL.y;` : ''}{ ${own('vec3<f32>', 'albedo', `surfaceAlbedo${tint ? ` * ${at('vTint')}.rgb` : ''}`)} ${own('vec3<f32>', 'normal', `normalize(${at('vNormalW')})`)}\n${worded(wgsl, 'fragment', it.fragment).replaceAll('ISFRONT', wgsl ? 'fragmentInputs.frontFacing' : 'gl_FrontFacing').replace('SUNLIT', sunny ? `seeSunSoft(${at('vPositionW')}, PIXEL.xy)` : '1.0').replace('EXTRA', extra)}\nsurfaceAlbedo = albedo; normalW = normal; }` : tint ? `surfaceAlbedo *= ${at('vTint')}.rgb;` : '',
     // The colour before Babylon.js takes the share of metal out of it.
     fix('vec3<f32>', 'islandPaint', 'surfaceAlbedo')].join('\n');
   if (leaf) {
@@ -115,7 +117,7 @@ export function programOf(id, wgsl, it, light, { tint = false, mark = '1.0', lea
     if (used) { moment = true; const top = `CUSTOM_${stage}_DEFINITIONS`; code[top] = `${momentOf(wgsl)}\n${code[top] ?? ''}`; }
   }
   const renamed = new Set(other.map(([n]) => n));
-  const made = { number: programs.size + 1, id, code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, moment, uniforms: fields.filter(([n], i) => fields.findIndex(([m]) => m === n) === i && !(moment && n in MOMENT) && !renamed.has(n)).map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })), held }; programs.set(key, made); return made;
+  const program = { number: ++made, id, code: { vertex, fragment }, attributes: Object.keys(attributes), pictures, wet, sunny, moment, uniforms: fields.filter(([n], i) => fields.findIndex(([m]) => m === n) === i && !(moment && n in MOMENT) && !renamed.has(n)).map(([name, type]) => ({ name, size: TYPES[type][2], type: TYPES[type][1] })), held }; programs.set(key, { it, program }); return program;
 }
 
 /** The plugin. `values` gives each number that the surface reads, by its name, and `pictures` its textures. */

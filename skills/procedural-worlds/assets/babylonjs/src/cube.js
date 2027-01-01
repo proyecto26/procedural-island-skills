@@ -10,7 +10,7 @@ const v = (x, y, z) => new Vector3(x, y, z);
 // The sides as HDRFiltering of Babylon.js turns them, so that both agree on where everything is.
 const SIDES = [[v(0, 0, -1), v(0, -1, 0), v(1, 0, 0)], [v(0, 0, 1), v(0, -1, 0), v(-1, 0, 0)], [v(1, 0, 0), v(0, 0, 1), v(0, 1, 0)], [v(1, 0, 0), v(0, 0, -1), v(0, -1, 0)], [v(1, 0, 0), v(0, -1, 0), v(0, 0, 1)], [v(-1, 0, 0), v(0, -1, 0), v(0, 0, -1)]];
 /** `it` is a pass whose RESULT is the colour along PLACE. */
-export function createAround(scene, it, pictures, { size = 64, looks = 1024 } = {}) {
+export function createCube(scene, it, pictures, { size = 64, looks = 1024 } = {}) {
   const engine = scene.getEngine(), wgsl = engine.isWebGPU, v3 = wgsl ? 'vec3f' : 'vec3';
   const vertex = wgsl ? 'attribute position: vec2f;\nvarying vUV: vec2f;\nvarying way: vec3f;\nuniform across: vec3f;\nuniform down: vec3f;\nuniform ahead: vec3f;\n@vertex\nfn main(input: VertexInputs) -> FragmentInputs { vertexOutputs.vUV = vertexInputs.position * 0.5 + 0.5; vertexOutputs.way = uniforms.across * vertexInputs.position.x + uniforms.down * vertexInputs.position.y + uniforms.ahead; vertexOutputs.position = vec4f(vertexInputs.position, 0.0, 1.0); }'
     : 'attribute vec2 position;\nvarying vec2 vUV;\nvarying vec3 way;\nuniform vec3 across;\nuniform vec3 down;\nuniform vec3 ahead;\nvoid main(void) { vUV = position * 0.5 + 0.5; way = across * position.x + down * position.y + ahead; gl_Position = vec4(position, 0.0, 1.0); }';

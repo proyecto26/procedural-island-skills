@@ -1,5 +1,5 @@
 // play.mjs [api] [quality]: uses the app as a person would: looks, swims along with the whale, walks into a house, changes hour, wind and world. Ends with 1 if anything is not as it should be.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const [api = 'webgpu', quality = 'high'] = process.argv.slice(2), wrong = [], b = await open(), p = await b.newPage({ viewport: { width: 1200, height: 720 } });
 const end = async () => { for (const w of [...new Set(wrong)].slice(0, 12)) console.log('WRONG', w); await Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]); console.log(api, quality, wrong.length ? 'WRONG' : 'ok'); process.exit(wrong.length ? 1 : 0); };
 setTimeout(() => { wrong.push('too slow'); end(); }, 100000);

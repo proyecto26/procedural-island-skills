@@ -1,5 +1,5 @@
-// site.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/. ENGINE=babylon takes Babylon.js instead of PixiJS.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/pixijs/compare.mjs'; import { mkdir } from 'node:fs/promises';
+// look.mjs [part/parts] [name ...]: the public page with PixiJS against itself with three.js, at the same moment, for every case below. Serve the checkout of gh-pages first; SITE says where, or http://localhost:8791/. ENGINE=babylon takes Babylon.js instead of PixiJS. SLOW=1 has the programs of WebGL ready up to four seconds late, one after the other, as on a busy computer.
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/ports/tools/compare.mjs'; import { mkdir } from 'node:fs/promises';
 const OTHER = process.env.ENGINE ?? 'pixi', at = process.env.SITE ?? 'http://localhost:8791/', out = `${process.cwd()}/out/site`; await mkdir(out, { recursive: true });
 const CASES = {
   village: {}, night: { q: 'hour=22' }, dusk: { q: 'hour=18.6' }, walk: { mode: 'walk' }, house: { mode: 'house' }, 'house-night': { mode: 'house', q: 'hour=22' }, whale: { mode: 'whale' }, fading: { fade: 1, patch: 45 }, // PixiJS mirrors the name in the sea only once it is all there
@@ -12,8 +12,12 @@ const CASES = {
   'thin-whale': { size: [390, 740], q: 'quality=low', mode: 'whale' }, 'thin-walk': { size: [390, 740], q: 'quality=low', mode: 'walk' }, ...Object.fromEntries([0, 60, 120, 180, 240, 300].map((turn) => [`turn-${turn}`, { size: [390, 740], q: 'quality=low', turn }])),
 };
 const args = process.argv.slice(2), [part, parts] = /^\d+\/\d+$/.test(args[0]) ? args.shift().split('/').map(Number) : [1, 1], wanted = args, jobs = ['webgpu', 'webgl'].flatMap((api) => Object.entries(CASES).map(([n, c]) => ({ ...c, name: `${api}-${n}`, api }))).filter(({ name }) => !wanted.length || wanted.some((w) => name.includes(w))).filter((j, i) => i % parts === part - 1), b = await open(); let bad = 0;
+const late = () => {
+  const G = WebGL2RenderingContext.prototype, { linkProgram, getProgramParameter } = G, from = new WeakMap(); let n = 0; G.linkProgram = function (p) { from.set(p, performance.now() + (n++ * 370) % 4000); return linkProgram.call(this, p); };
+  G.getProgramParameter = function (p, what) { return what === 0x91B1 && performance.now() < from.get(p) ? false : getProgramParameter.call(this, p, what); };
+};
 async function shoot({ api, name, q = '', mode, fade, river, turn, fine = 1, size: [width, height] = [1280, 860] }, engine) {
-  const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: fine, reducedMotion: 'reduce' }), wrong = [], path = `${out}/${name}-${engine}.png`; p.on('pageerror', (e) => wrong.push(e.message)); p.on('requestfailed', (r) => wrong.push(`not loaded ${r.url()}`)); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message|favicon|willReadFrequently/.test(m.text())) wrong.push(m.text().slice(0, 300)); });
+  const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: fine, reducedMotion: 'reduce' }); if (process.env.SLOW) await p.addInitScript(late); const wrong = [], path = `${out}/${name}-${engine}.png`; p.on('pageerror', (e) => wrong.push(e.message)); p.on('requestfailed', (r) => wrong.push(`not loaded ${r.url()}`)); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message|favicon|willReadFrequently/.test(m.text())) wrong.push(m.text().slice(0, 300)); });
   try {
     await p.goto(`${at}?quality=high&${q}&renderer=${api}${engine === 'three' ? '' : `&engine=${engine}`}`.replace(/quality=high&(?=.*quality=)/, ''), { waitUntil: 'commit' }); await p.waitForFunction(() => window.__READY__, null, { timeout: 80000 });
     const is = await p.evaluate(async ({ mode, fade, river, turn }) => {

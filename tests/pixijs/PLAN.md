@@ -9,9 +9,10 @@ Rules: native objects, materials, lights and shadows of each engine. Only the pa
 ## How it is built
 
 - The engine (`skills/procedural-worlds/assets/engine/src`) makes three.js objects with TSL materials. Materials name their values in `userData.values`.
-- `src/island.js` mirrors them in PixiJS: meshes, batches (`BatchedMesh3D`), materials (`Material3D` with shader bits, `src/shade.js`), lights, shadows, passes, whale, spray and petals. `src/app.js` is the app: orbit, walk, whale, hour, wind, islands, quality.
+- `assets/ports` holds what does not depend on a renderer: reading the translated shaders (`codes.js`), the life of an island in a game (`game.js`), light from around, passes, lamps and which objects of the engine are what.
+- `src/island.js` puts the island together from parts with one task each: `textures.js`, `shapes.js`, `materials.js` (`Material3D` with the shader bits of `shade.js`), `things.js` (meshes and `BatchedMesh3D`), `daylight.js` (sun, shadows, light from around) and `frame.js` (our passes). `tests/pixijs/app.js` is the app: orbit, walk, whale, hour, wind, islands, quality.
 - `src/pixi.js` is what a game gets: `createIslands(app, { recipe, seed, quality, hour, wind, codes })`. `npm run build` writes it to `dist/` with the two files of shaders; `pixi.js` and `@pixi/3d` are peers. `example/` is a small game made with it, built outside this repo.
-- `bake/extract.js`, `src/passes.js`, `bake/code.js` translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders. `bake.mjs` writes 86 pieces for each API to `dist/code-<api>.json`: every surface, outdoors and in rooms, whatever the seed. `build.mjs` makes bundles in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
+- `bake/extract.js`, `bake/pass.js`, `bake/code.js` translate our TSL surfaces and passes to WGSL and GLSL, through three.js's node builders. `bake.mjs` writes 86 pieces for each API to `dist/code-<api>.json`: every surface, outdoors and in rooms, whatever the seed. `build.mjs` makes bundles in which three.js's renderer and TSL are replaced by stubs; its core (shapes, matrices) remains.
 - Two files reach into PixiJS 3D 0.2.1 and step aside with another version: `src/smallbuffers.js` (a small uniform buffer for each material, as one large one costs 2.5 times the frame with WebGL on a Mac) and `src/edges.js` (alpha to coverage, for the edges of leaves).
 - PixiJS chooses WebGPU, or WebGL 2 where there is none; the page reads the API from the renderer that was opened.
 
@@ -28,7 +29,7 @@ Each ends with 1 when something is wrong. `npm run serve &` in `assets/pixijs` s
 | `day.mjs` | That the light goes on evenly while the hour does, without steps that three.js does not have |
 | `start.mjs` | From opening the public page to the first picture that shows an island and turns when dragged, against three.js |
 | `whale.mjs`, `look-up.mjs` | The whale and the sky in many looks one after the other, where still pictures miss a part that comes and goes |
-| `site.mjs`, `site-play.mjs` | The public page with both engines side by side, and what a visitor does with its switch |
+| `../site/look.mjs`, `../site/play.mjs` | The public page with both engines side by side, and what a visitor does with its switch |
 | `game.mjs <folder>` | The small game made with the package |
 
 Limits of a picture, after shrinking by 4: PSNR at least 36 dB; mean colour of 40 regions within 2.5 of 255 on average and none beyond 9; no square of 24 pixels beyond 20. They come from the fault that was hardest to find: beams of sun without shade, a real mistake that the first limits (26 dB, 8, 16) let pass.

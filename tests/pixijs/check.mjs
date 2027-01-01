@@ -1,6 +1,6 @@
 // check.mjs [part/parts] [name ...]: the check that has to pass before PixiJS 3D is offered. The page with PixiJS alone (pixi.html: the built bundle and the code that bake.mjs wrote) against three.js, each in a
 // page of its own, for every case below; then the same with faults on purpose, which it has to find. A case that is missing, late or says anything wrong counts as failed. Needs serve.mjs, build.mjs and bake.mjs.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/pixijs/compare.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs'; import { compare, tell, within } from '../../skills/procedural-worlds/assets/ports/tools/compare.mjs';
 import { copyFile, glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises'; import { createHash } from 'node:crypto';
 const out = `${process.cwd()}/out/check`, VIEWS = {
   street: 'at=street', window: 'at=window', inside: 'at=inside', far: 'at=far', shore: 'at=shore', whale: 'at=whale', land: 'at=land', blow: 'at=blow', night: 'at=street&hour=22', dusk: 'at=far&hour=18.6', 'night-inside': 'at=inside&hour=22', wind: 'at=street&wind=3', low: 'at=street&quality=low', medium: 'at=street&quality=medium',

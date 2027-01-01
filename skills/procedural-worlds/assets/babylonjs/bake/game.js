@@ -18,5 +18,5 @@ const house = islands.world.buildings[0], a = house.angle + 0.5, at = (d, side) 
 const box = CreateBox('box', { size: 1.2 }, scene), ball = CreateSphere('ball', { diameter: 1.2 }, scene); box.position.set(...at(9, -1.2)); ball.position.set(...at(9, 1.2)); box.receiveShadows = ball.receiveShadows = true;
 box.material = Object.assign(new PBRMaterial('red', scene), { albedoColor: new Color3(0.8, 0.05, 0.03), metallic: 0, roughness: 0.5 }); ball.material = Object.assign(new StandardMaterial('blue', scene), { diffuseColor: new Color3(0.1, 0.3, 0.9) });
 const [x, y, z] = at(15, 0); islands.look({ x, y: y + 2.4, z }, { x: house.x, y: house.y + 2, z: house.z });
-Object.assign(window, { islands, engine, scene, box, ball });
-engine.runRenderLoop(() => { const passed = Math.min(engine.getDeltaTime() / 1000, 0.1); box.rotation.y += passed; islands.update(passed); scene.render(); }); addEventListener('resize', () => engine.resize()); window.DONE = true;
+Object.assign(window, { islands, engine, scene, box, ball, createIslands });
+if (!params.has('still')) engine.runRenderLoop(() => { const passed = Math.min(engine.getDeltaTime() / 1000, 0.1); box.rotation.y += passed; islands.update(passed); scene.render(); }); addEventListener('resize', () => engine.resize()); window.DONE = true;

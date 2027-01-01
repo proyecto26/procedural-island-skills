@@ -76,9 +76,9 @@ If a game says `no code for ...`, a surface is used in a way that was not baked.
 Then compare both renderers, side by side:
 
 ```bash
-npm run serve &                                              # shot.mjs waits for it
-node shot.mjs "at=street&api=webgpu&quality=high" street     # out/street-three.png and out/street-pixi.png
-node compare.mjs street                                      # fails when they are too far from each other
+npm run serve &                                              # the next line waits for it
+node tools.mjs shot "at=street&api=webgpu&quality=high" street   # out/street-three.png and out/street-pixi.png
+node tools.mjs compare street                                    # fails when they are too far from each other
 ```
 
 `at` is `far`, `street`, `inside` or `whale`, `api` is `webgpu` or `webgl`.

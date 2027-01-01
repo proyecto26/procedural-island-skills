@@ -1,5 +1,5 @@
 // passes.mjs [high|medium] [place]: how long the graphics card takes for each pass of a picture, in both engines, with WebGPU. Middle of 60 pictures.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const [quality = 'high', at = 'far'] = process.argv.slice(2), b = await open(['--disable-frame-rate-limit', '--disable-gpu-vsync', '--disable-dawn-features=timestamp_quantization', '--enable-dawn-features=allow_unsafe_apis']), p = await b.newPage();
 p.on('pageerror', (e) => console.log('error', e.message)); p.on('console', (m) => { if (m.type() === 'error') console.log(m.text().slice(0, 300)); });
 await p.addInitScript(() => {

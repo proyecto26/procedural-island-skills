@@ -1,5 +1,5 @@
 // parts.mjs [high|medium] [place] [webgpu|webgl]: what each kind of thing costs in both engines. It leaves out one kind at a time, in both, and tells how much faster a picture is without it.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const [quality = 'high', at = 'far', api = 'webgpu'] = process.argv.slice(2), b = await open(['--disable-frame-rate-limit', '--disable-gpu-vsync']), p = await b.newPage(); p.on('pageerror', (e) => console.log('error', e.message));
 await p.goto(`http://localhost:5694/index.html?at=${at}&api=${api}&quality=${quality}&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
 const out = await p.evaluate(async () => {

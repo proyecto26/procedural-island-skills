@@ -1,6 +1,6 @@
 // whale.mjs [webgpu|webgl] [fault]: the whale is only drawn when the eye or the sun can see it. This looks round from three places, with and without that saving, and both pictures must be the same.
 // `fault` takes the whale for much smaller than it is, and must be found.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const asked = process.argv.slice(2), api = asked.includes('webgl') ? 'webgl' : 'webgpu', fault = asked.includes('fault'), b = await open(), p = await b.newPage(), wrong = []; p.on('pageerror', (e) => wrong.push(e.message));
 await p.goto(`http://localhost:5694/index.html?at=whale&api=${api}&quality=high&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
 const r = await p.evaluate(async (fault) => {

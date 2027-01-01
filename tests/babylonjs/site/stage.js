@@ -3,7 +3,7 @@ import { Engine } from '@babylonjs/core/Engines/engine.js';
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { QUALITY } from '@engine/render/pipeline.js';
-import { codesFrom } from '@pixijs/src/code-baked.js';
+import { loadCodes } from '@ports/codes.js';
 import { createIsland } from '@islands/island.js';
 
 export const engine = 'babylon';
@@ -15,7 +15,7 @@ export async function createStage({ parent, camera, atmosphere, quality, prefer 
   if (gpu) try { canvas = blank(); drawn = new WebGPUEngine(canvas, settings); await drawn.initAsync(); webgpu = true; } catch (error) { console.warn(error); drawn = null; }
   if (!drawn) try { canvas = blank(); drawn = new Engine(canvas, false, settings); if (drawn.version < 2) throw new Error('There is no WebGL 2'); } catch (cause) { throw new Error('No graphics card can be used', { cause }); }
   const gl = webgpu ? null : drawn._gl; if (gl && !['EXT_color_buffer_float', 'EXT_color_buffer_half_float'].some((name) => gl.getExtension(name))) throw new Error('This graphics card cannot draw into half-float pictures');
-  const from = new URL(`code-${webgpu ? 'webgpu' : 'webgl'}.json`, import.meta.url), got = await fetch(from); if (!got.ok) throw new Error(`No shaders at ${from}: ${got.status}`); const coder = codesFrom(await got.json());
+  const coder = await loadCodes(webgpu ? 'webgpu' : 'webgl');
   let stopped = false, leaving = false; const stop = () => { if (stopped || leaving) return; stopped = true; onStop?.({ api: webgpu ? 'WebGPU' : 'WebGL' }); }; addEventListener('pagehide', () => { leaving = true; }); addEventListener('pageshow', () => { leaving = false; });
   if (webgpu) drawn._device.lost.then(stop); else canvas.addEventListener('webglcontextlost', stop);
   parent.prepend(canvas);

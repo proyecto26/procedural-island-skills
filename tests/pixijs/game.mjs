@@ -1,5 +1,5 @@
 // game.mjs <folder>: plays the small game made with the package, in both APIs: the walker goes to a coin and has it, things of the game stay in sight, and a start that fails can be tried again. Ends with 1 if not.
-import { createServer } from 'node:http'; import { readFile, writeFile } from 'node:fs/promises'; import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { createServer } from 'node:http'; import { readFile, writeFile } from 'node:fs/promises'; import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const dir = process.argv[2], TYPE = { html: 'text/html', js: 'text/javascript', json: 'application/json' }, server = createServer(async (q, a) => { const n = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html'; try { if (!/^[\w-]+\.\w+$/.test(n)) throw 0; const f = await readFile(`${dir}/dist/${n}`); a.writeHead(200, { 'content-type': TYPE[n.split('.').pop()] }); a.end(f); } catch { a.writeHead(n === 'favicon.ico' ? 204 : 404); a.end(); } }).listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r)); const b = await open(), wrong = [], light = {};
 for (const api of ['webgpu', 'webgl']) {
@@ -45,6 +45,16 @@ for (const api of ['webgpu', 'webgl']) for (const ends of [false, true]) {
     const c = document.createElement('canvas'); c.width = 100; c.height = 60; const x = c.getContext('2d'); x.drawImage(app.canvas, 0, 0, 100, 60); out.light = Math.round(x.getImageData(0, 0, 100, 60).data.reduce((a, v, i) => a + (i % 4 < 3 ? v : 0), 0) / 18000); return out;
   }, ends); console.log(api, ends ? 'disposed of while it prepares:' : 'more while one is prepared:', JSON.stringify(many)); if (!many.met || !(ends ? /disposed of/.test(many.asked) : many.asked === 'village,alpine,alpine,alpine' && many.drawn) || many.recipe !== 'alpine' || !many.same || many.broke || many.light < 60) wrong.push(`${api} ${ends ? 'disposed of' : 'more'} while one is prepared`); await p.close();
 }
+// An island that cannot be shown, here for want of the brick of rooms, which only the town has, leaves none, the game goes on, and the next is fine. Shaders of another version are refused.
+await Promise.all(['webgpu', 'webgl'].map(async (api) => {
+  const p = await b.newPage({ viewport: { width: 900, height: 540 } }); p.on('pageerror', (e) => wrong.push(`${api} ${e.message.slice(0, 200)}`)); await p.goto(`http://127.0.0.1:${server.address().port}/?still=1&recipe=volcanic&api=${api}`); await p.waitForFunction(() => window.READY, null, { timeout: 90000 }).catch(() => wrong.push(`${api} not ready`));
+  const got = await p.evaluate(async (api) => {
+    const { app, createIslands } = GAME, good = await (await fetch(`code-${api}.json`)).json(), told = (e) => e.message.slice(0, 50), less = Object.fromEntries(Object.entries(good).filter(([n]) => !n.startsWith('surface:brick:room/'))), out = {}; GAME.islands.dispose(); const stage = app.stage.children.length;
+    const start = (code) => createIslands(app, { recipe: 'alpine', seed: 7, quality: 'low', codes: { [api]: code } }); out.old = await start({ ...good, format: 1 }).then(() => 'made', told);
+    const mine = await start(less), things = () => app.stage.children.at(-1).root.children.length, full = things(); out.refused = await mine.show('town', 7).then(() => 'made', told); out.none = mine.world === null; out.few = things() < full / 4;
+    for (let i = 0; i < 3; i++) { mine.update(0.02); app.render(); await new Promise(requestAnimationFrame); } out.next = await mine.show('alpine', 9).then((w) => w.recipe, told); mine.update(0.02); app.render(); mine.dispose(); out.left = app.stage.children.length - stage; return out;
+  }, api).catch((e) => ({ broke: e.message.slice(0, 300) })); console.log(api, 'one that cannot be shown:', JSON.stringify(got)); if (!/another version/.test(got.old) || !/brick/.test(got.refused) || !got.none || !got.few || got.next !== 'alpine' || got.left) wrong.push(`${api} one that cannot be shown`); await p.close();
+}));
 // Without a word in the address the example takes what suits the device, and it starts again with WebGL 2 when the graphics card goes.
 const safari = (v) => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${v} Safari/605.1.15`;
 for (const [what, options, want] of [['Safari 27, tablet', { userAgent: safari('27.2'), hasTouch: true, isMobile: true, viewport: { width: 1000, height: 700 }, screen: { width: 1000, height: 700 } }, 'webgl medium'], ['phone', { hasTouch: true, isMobile: true, viewport: { width: 700, height: 380 }, screen: { width: 700, height: 380 } }, 'webgpu low'], ['computer', { viewport: { width: 1000, height: 600 } }, 'webgpu high']]) {

@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node build.mjs",
-    "serve": "node serve.mjs"
+    "serve": "node build.mjs pages && node tools.mjs serve"
   },
   "devDependencies": {
     "@babylonjs/core": "9.40.0",

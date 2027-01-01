@@ -1,7 +1,7 @@
 // day.mjs [webgpu|webgl] [fault]: does the light go on evenly while the hour does? PixiJS makes the light from around and the wide shadows again only now and then. A day of four minutes, two seconds at each of several hours: how much the brightness of a picture changes from one to the next,
 // beyond the even change of that stretch. Each place has a browser of its own, as Chrome holds back a page that is not in front. It fails when a step of PixiJS is over MOST of 255 and over twice the largest of three.js. `fault` makes the light from around only every half hour, and has to be found.
 // Then clocks that do not move in every picture, and midnight: how often the light from around is made again.
-import { open } from '../../skills/procedural-worlds/assets/pixijs/browser.mjs';
+import { open } from '../../skills/procedural-worlds/assets/ports/tools/browser.mjs';
 const asked = process.argv.slice(2), api = asked.includes('webgl') ? 'webgl' : 'webgpu', fault = asked.includes('fault'), MOST = 0.6, rows = []; let bad = 0;
 await Promise.all(['street', 'far'].map(async (at) => { const b = await open(), p = await b.newPage(); await p.goto(`http://localhost:5694/index.html?at=${at}&api=${api}&quality=high&strict=1`); await p.waitForFunction(() => window.DONE, null, { timeout: 60000 });
   for (const hour of [6.3, 7.5, 12, 17, 18.3, 19.2, 22]) { const r = await p.evaluate(async ({ hour, fault }) => {

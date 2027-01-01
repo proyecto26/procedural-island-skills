@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "bake": "node bake.mjs",
-    "serve": "node build.mjs pages && node serve.mjs"
+    "serve": "node build.mjs pages && node tools.mjs serve"
   },
   "dependencies": {
     "@pixi/3d": "0.2.1",

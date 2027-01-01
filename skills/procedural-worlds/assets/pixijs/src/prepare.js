@@ -1,9 +1,6 @@
 // PixiJS makes each pipeline of WebGPU and each program of WebGL at the first draw that needs it, one after the other, and an island needs about a hundred at once.
 // Here they are asked for all together beforehand, in the way that leaves the browser free, and the picture waits for them. For WebGPU only `getPipeline` and `draw` of PixiJS are used, for WebGL its shader and geometry systems. It does not cure the loss of the graphics card in Safari 27 (IPAD.md).
-const ready = new WeakMap(), turns = new WeakMap();
-
-/** Does `work` when all that was asked for before on this renderer is done, well or not. Two islands must not prepare their shaders at once, as both change how PixiJS draws meanwhile. */
-export function inTurn(renderer, work) { const mine = Promise.resolve(turns.get(renderer)).then(work); turns.set(renderer, mine.catch(() => {})); return mine; }
+const ready = new WeakMap();
 
 /** What PixiJS 3D draws once and keeps, the table for reflections and the filtered light from around, may not be left out: it would stay empty. `on.whole` tells when one of them is drawn. */
 function heedOnce({ environment3d: around }, on) {
@@ -16,11 +13,13 @@ function heedOnce({ environment3d: around }, on) {
 async function link(renderer, draw) {
   const { gl, shader, geometry } = renderer, waiting = new Map(), on = { whole: false }, stop = heedOnce(renderer, on), done = gl.getExtension('KHR_parallel_shader_compile'), pending = (program) => program && waiting.has(program._key); let asking = true;
   const make = (program) => { const part = (type, code) => { const s = gl.createShader(type); gl.shaderSource(s, code); gl.compileShader(s); return s; }, shaders = [part(gl.VERTEX_SHADER, program.vertex), part(gl.FRAGMENT_SHADER, program.fragment)], made = gl.createProgram(); for (const s of shaders) gl.attachShader(made, s); gl.linkProgram(made); waiting.set(program._key, { program, made, shaders }); };
-  const { bind, _getProgramData: data } = shader, { bind: place, draw: paint } = geometry;
+  const { bind, _getProgramData: data, updateUniformGroup: update } = shader, { bind: place, draw: paint } = geometry;
   shader.bind = (s, ...a) => { const p = s.glProgram; if (asking && !on.whole && !shader._programDataHash[p._key] && !pending(p) && !p.transformFeedbackVaryings) make(p); if (pending(p)) shader._activeProgram = p; else bind.call(shader, s, ...a); };
   shader._getProgramData = (p) => (pending(p) ? { uniformData: {} } : data.call(shader, p));
+  // What a game draws in 2D over the island sets its numbers by itself, and may be new as well.
+  shader.updateUniformGroup = (group) => { if (!pending(shader._activeProgram)) update.call(shader, group); };
   geometry.bind = (g, p) => { if (!pending(p)) place.call(geometry, g, p); }; geometry.draw = (...a) => (pending(shader._activeProgram) ? geometry : paint.apply(geometry, a));
-  const restore = () => { stop(); for (const k of ['bind', '_getProgramData']) delete shader[k]; for (const k of ['bind', 'draw']) delete geometry[k]; shader.resetState(); };
+  const restore = () => { stop(); for (const k of ['bind', '_getProgramData', 'updateUniformGroup']) delete shader[k]; for (const k of ['bind', 'draw']) delete geometry[k]; shader.resetState(); };
   // The driver may never be done. A slow phone takes half a minute.
   let late = false; const limit = setTimeout(() => { late = true; }, 120000);
   try {
