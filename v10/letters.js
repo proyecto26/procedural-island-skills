@@ -1,4 +1,4 @@
-// The letters of cover.js, as three.js draws them. Those of PixiJS are in trial-pixi/site/letters.js on the branch feat/pixi.
+// The letters of cover.js, as three.js draws them. Those of PixiJS are in tests/pixijs/site/letters.js on the branch main.
 import * as THREE from 'three/webgpu';
 import { Discard, Fn, mix, smoothstep, texture, uniform, uv, vec4 } from 'three/tsl';
 

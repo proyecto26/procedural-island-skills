@@ -52,7 +52,7 @@ The address only holds what somebody chose. Links from before, with `pixi`, `web
 - **After a change to the page itself:** `node tools/update.mjs --page`.
 - **When islands look different:** `bash tools/photos.sh 8000` takes new photos from the page on your computer. It needs [agent-browser](https://www.npmjs.com/package/agent-browser) and `cwebp`, and runs on macOS.
 
-- **After either of them:** `node build.mjs site <this folder>` in `trial-pixi/` on the branch [`feat/pixi`](https://github.com/proyecto26/procedural-island-skills/tree/feat/pixi) makes `pixi.js` again. Without it, PixiJS would go on with the page as it was before.
+- **After either of them:** `node ../../../../tests/pixijs/build.mjs site <this folder>` in [`skills/procedural-worlds/assets/pixijs/`](https://github.com/proyecto26/procedural-island-skills/tree/main/skills/procedural-worlds/assets/pixijs) on the branch `main` makes `pixi.js` again. Without it, PixiJS would go on with the page as it was before.
 
 The first two also renew the list of files in `index.html`, and give the folder with the code its next number if the present one is already out. That is needed: browsers keep files for ten minutes, and Safari goes on with the scripts in its memory even when somebody loads the page again. Under the same addresses they would run old and new files together.
 

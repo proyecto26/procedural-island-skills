@@ -7,26 +7,26 @@ import { engine } from './stage.js';
 import { createStick } from './stick.js';
 import { createViewer } from './viewer.js';
 
-/* global SHOWN, shapeOf -- index.html has them, for what it does before this file arrives */
+/* global SHOWN, shapeOf, written -- index.html has them, for what it does before this file arrives */
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
 /** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. There PixiJS often loses the graphics card with WebGPU. */
 const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine === 'pixi', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined;
-/** PixiJS is offered where it was found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?pixi`. */
-const PIXI_TOO = OWN || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
+/** PixiJS is offered where it was found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?engine=pixi`, unless the address has `try`. */
+const PIXI_TOO = OWN || new URLSearchParams(location.search).has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
 let touch = matchMedia('(pointer: coarse)').matches; body.classList.toggle('touch', touch);
 
-/** What the address asks for. What it leaves out or gets wrong is as usual. `webgpu` and `webgl` say what to draw with, and `pixi` with which engine: index.html has read that. */
+/** What the address asks for. What it leaves out or gets wrong is as usual. `renderer` says what to draw with, and `engine` who draws: index.html has read that, and `written` there makes an address again. */
 function address() {
   const q = new URLSearchParams(location.search), hour = Number(q.get('hour') ?? NaN);
-  return { ...wanted(), hour: hour >= 0 && hour <= 24 ? Math.round(hour * 10) / 10 : HOUR, quality: STEPS.find((name) => name === q.get('quality')), prefer: ['webgl', 'webgpu'].find((name) => q.has(name)), photo: q.get('photo') };
+  return { ...wanted(), hour: hour >= 0 && hour <= 24 ? Math.round(hour * 10) / 10 : HOUR, quality: STEPS.find((name) => name === q.get('quality')), prefer: ['webgl', 'webgpu'].find((name) => name === q.get('renderer')), photo: q.get('photo') };
 }
 function writeAddress(how, { recipe, seed } = island) {
   const q = new URLSearchParams(location.search); q.set('world', recipe); q.set('seed', seed); if (viewer.atmosphere.hour === HOUR) q.delete('hour'); else q.set('hour', viewer.atmosphere.hour.toFixed(1));
-  history[how](null, '', `?${q}`);
+  history[how](null, '', written(q));
 }
 
 const asked = address(), keys = new EventTarget(), press = (code, on) => keys.dispatchEvent(Object.assign(new Event(on ? 'keydown' : 'keyup'), { code }));
@@ -72,8 +72,8 @@ function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if 
 function fail(words) { failed = true; window.__READY__ = false; viewer.loop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
 /** Where WebGPU fails WebGL 2 may still do, and where PixiJS fails with that too, three.js. The address holds the island, so the page starts again with that. */
 const canAgain = () => viewer.webgpu || OWN, startAgain = () => (viewer.webgpu ? drawWith('webgl') : useEngine('three'));
-function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; location.replace(`?${q}`); }
-const drawWith = (api) => reopen((q) => { q.delete('webgpu'); q.delete('webgl'); q.set(api, ''); }), useEngine = (next) => reopen((q) => { if (next === 'pixi') q.set('pixi', ''); else q.delete('pixi'); });
+function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; location.replace(written(q)); }
+const drawWith = (api) => reopen((q) => { q.set('renderer', api); }), useEngine = (next) => reopen((q) => { if (next === 'three') q.delete('engine'); else q.set('engine', next); });
 /** Whether this device can also draw with the one that is not at work. WebGPU that has worked in this visit is always offered: just after a change, a browser may say that it has none. */
 const worked = (now) => { try { if (now) sessionStorage.webgpu = 1; return !!sessionStorage.webgpu; } catch { return false; } };
 async function hasOther() {
