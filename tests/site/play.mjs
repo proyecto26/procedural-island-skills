@@ -22,9 +22,17 @@ const TESTS = {
   async 'no shaders'(p) { await p.route('**/code-*.json', (r) => r.abort()); await p.goto(`${at}?engine=${ENGINE}&seed=99`); await p.waitForFunction(() => !/engine/.test(location.search)); await ready(p); const s = await is(p); must(s.engine === 'three' && /seed=99/.test(s.q), JSON.stringify(s)); },
   async 'card lost'(p) {
     await p.goto(`${at}?engine=${ENGINE}&quality=low`); await ready(p); await p.evaluate(() => (({ app, engine, device }) => (device?.wgpu ?? engine?._device ?? app.renderer.gpu.device).destroy())(window.__WORLD__.stage)); await p.waitForFunction(() => /renderer=webgl/.test(location.search)); await ready(p); let s = await is(p); must(s.engine === ENGINE && s.api === 'webgl', JSON.stringify(s));
-    await p.evaluate(() => (({ app, engine, device }) => device?.gl ?? engine?._gl ?? app.renderer.gl)(window.__WORLD__.stage).getExtension('WEBGL_lose_context').loseContext()); await p.waitForFunction(() => !/engine/.test(location.search)); await ready(p); s = await is(p); must(s.engine === 'three' && s.api === 'webgl', JSON.stringify(s));
+    // With WebGL 2 the same engine gets a second chance, and then three.js draws.
+    const lose = () => p.evaluate(() => { window.before = true; (({ app, engine, device }) => device?.gl ?? engine?._gl ?? app.renderer.gl)(window.__WORLD__.stage).getExtension('WEBGL_lose_context').loseContext(); });
+    await lose(); await p.waitForFunction(() => !window.before); await ready(p); s = await is(p); must(s.engine === ENGINE && s.api === 'webgl', `second chance: ${JSON.stringify(s)}`);
+    await lose(); await p.waitForFunction(() => !/engine/.test(location.search)); await ready(p); s = await is(p); must(s.engine === 'three' && s.api === 'webgl', JSON.stringify(s));
   },
   async phone(p, { asked }) { await p.goto(`${at}?quality=low&engine=${ENGINE}`); await ready(p); await p.waitForTimeout(500); const s = await is(p); must(s.engine === 'three' && !/PixiJS|Babylon|PlayCanvas/.test(s.all) && !asked.some((u) => OTHER.test(u)), JSON.stringify(s)); },
+  // Every browser of an iPhone offers the switch.
+  async 'apple phone'(p) {
+    await p.addInitScript(() => Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' })); await p.goto(`${at}?quality=low`); await ready(p); let s = await is(p); must(s.engine === 'three' && /PixiJS.*Babylon.*PlayCanvas/.test(s.all), JSON.stringify(s));
+    s = await press(p, NAME); must(s.engine === ENGINE && s.api === 'webgl', JSON.stringify(s));
+  },
   async 'old links'(p) {
     let opened = 0; p.on('request', (r) => { opened += r.isNavigationRequest(); });
     for (const [from, to, engine, api] of [['?pixi=&webgpu=&world=alpine&seed=17#x', '?world=alpine&seed=17&engine=pixi&renderer=webgpu#x', 'pixi', 'webgpu'], ['?quality=low&pixi&webgl', '?quality=low&engine=pixi&renderer=webgl', 'pixi', 'webgl'], ['?webgl', '?renderer=webgl', 'three', 'webgl'], ['?webgl&webgpu', '?renderer=webgl', 'three', 'webgl'], ['?webgl&renderer=webgpu', '?renderer=webgpu', 'three', 'webgpu'], ['?engine=none&renderer=none', '?engine=none&renderer=none', 'three', 'webgpu']]) {
