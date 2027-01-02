@@ -7,13 +7,11 @@ import { engine } from './stage.js';
 import { createStick } from './stick.js';
 import { createViewer } from './viewer.js';
 
-/* global SHOWN, shapeOf, written -- index.html has them, for what it does before this file arrives */
+/* global OFFERED, SHOWN, shapeOf, written -- index.html has them, for what it does before this file arrives */
 /** When the photos were taken. */
 const HOUR = 15.5, STEPS = ['high', 'medium', 'low'];
 /** WebGPU also in Safari and in all browsers of an iPad or iPhone, where the engine by itself would take WebGL 2. If a device does not have it, it gets WebGL 2. There PixiJS often loses the graphics card with WebGPU. */
 const APPLE = navigator.vendor.startsWith('Apple'), OWN = engine !== 'three', USUAL = APPLE ? (OWN ? 'webgl' : 'webgpu') : undefined, ENGINES = { three: 'three.js', pixi: 'PixiJS', babylon: 'Babylon.js', playcanvas: 'PlayCanvas' };
-/** The other engines are offered where they were found to be as good as three.js: on computers, in Chrome and those built like it. Elsewhere index.html takes three.js, also for `?engine=pixi`, unless the address has `try`. */
-const ALL = OWN || new URLSearchParams(location.search).has('try') || (navigator.vendor === 'Google Inc.' && !/Android|Mobile|CrOS/.test(navigator.userAgent));
 const $ = (id) => document.getElementById(id), { body } = document, stage = $('stage'), photo = $('photo'), kinds = [...document.querySelectorAll('#kinds button')];
 const wait = (ms) => new Promise((done) => setTimeout(done, ms)), say = (text) => { $('caption').textContent = text; }, named = (word) => word[0].toUpperCase() + word.slice(1);
 const still = matchMedia('(prefers-reduced-motion: reduce)'), growing = () => body.classList.contains('growing');
@@ -72,7 +70,8 @@ function mark(recipe, seed) { $('seed').value = seed; for (const b of kinds) if 
 function fail(words) { failed = true; window.__READY__ = false; viewer.loop(null); viewer.setMode('air'); $('walk').disabled = $('whale').disabled = true; if (!growing()) close(island.recipe, island.seed); say(words); }
 /** Where WebGPU fails WebGL 2 may still do, and where another engine fails with that too, three.js. The address holds the island, so the page starts again with that. */
 const canAgain = () => viewer.webgpu || OWN, startAgain = () => (viewer.webgpu ? drawWith('webgl') : useEngine('three'));
-function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; location.replace(written(q)); }
+let leaving = false;
+function reopen(change) { const q = new URLSearchParams(location.search); change(q); turns++; leaving = true; try { sessionStorage.removeItem('again'); } catch { /* not allowed */ } location.replace(written(q)); }
 const drawWith = (api) => reopen((q) => { q.set('renderer', api); }), useEngine = (next) => reopen((q) => { if (next === 'three') q.delete('engine'); else q.set('engine', next); });
 /** Whether this device can also draw with the one that is not at work. WebGPU that has worked in this visit is always offered: just after a change, a browser may say that it has none. */
 const worked = (now) => { try { if (now) sessionStorage.webgpu = 1; return !!sessionStorage.webgpu; } catch { return false; } };
@@ -88,10 +87,18 @@ async function showApi() {
   const own = viewer.webgpu ? 'webgpu' : 'webgl', names = { webgpu: 'WebGPU', webgl: 'WebGL 2' };
   const choice = (id, all, now, choose) => $(id).replaceChildren(...Object.entries(all).map(([key, name]) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => { if (key !== now) choose(key); } }); b.setAttribute('aria-pressed', key === now); return b; }));
   $('api').textContent = names[own]; if (OWN) $('gpu').textContent = `It comes with one engine for three.js, one for PixiJS 3D, one for Babylon.js and one for PlayCanvas. You are looking at the one for ${ENGINES[engine]}, with ${names[own]}.`; else $('gpu').append(` Here it is ${names[own]}.`);
-  if (ALL) choice('engine', ENGINES, engine, useEngine); if (await hasOther()) choice('api', names, own, drawWith);
+  if (OFFERED) choice('engine', ENGINES, engine, useEngine); if (await hasOther()) choice('api', names, own, drawWith);
+}
+/** In Safari a page that follows another one may be refused the graphics card, or lose it while the island starts, as if the one before still held it. The shaders that are made by then stay, so the next start gets further. So an engine that somebody chose gets two more chances. */
+function anotherChance() {
+  if (!OWN || viewer?.webgpu) return false;
+  try { const again = Number(sessionStorage.again ?? 0); if (again >= 2) return false; sessionStorage.again = again + 1; } catch { return false; }
+  turns++; leaving = true; viewer?.loop(null); setTimeout(() => location.reload(), 1000); return true;
 }
 /** The graphics card gave up. After WebGL 2 with three.js there is nothing else. */
 function stopped({ api }) {
+  if (leaving) return;
+  if (viewer && anotherChance()) return;
   if (viewer && canAgain()) startAgain(); else if (api === 'WebGPU') drawWith('webgl'); else if (viewer) { lost = true; turns++; fail('The graphics card stopped drawing. Load the page again, or choose an island, to go on.'); $('hour').disabled = true; }
 }
 /** Brings an island. Whoever asks for another one meanwhile gets that: after every wait, an older turn gives way. */
@@ -199,7 +206,7 @@ try {
   window.__WORLD__ = viewer; showApi(); onMode('air'); resize(); setHour(asked.hour); listen(); new ResizeObserver(resize).observe(stage);
   grow(asked.recipe, asked.seed);
 } catch (error) {
-  console.error(error); if (OWN) useEngine('three'); $('band').inert = true;
+  console.error(error); if (OWN && !anotherChance()) useEngine('three'); $('band').inert = true;
   const { recipe } = asked; mark(recipe, SHOWN[recipe]); photo.onload = () => photo.classList.add('ready'); photo.src = photoOf(recipe);
   say(`This is a photo of ${named(recipe)} ${SHOWN[recipe]}. ${/graphics card/.test(error) ? 'Your browser cannot draw the living island: it needs WebGL 2, which may be switched off or incomplete.' : 'The living island could not start. Load the page again.'}`);
 }

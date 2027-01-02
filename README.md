@@ -45,7 +45,7 @@ The page draws with WebGPU in Chrome, Edge and browsers like them, in Safari and
 
 Three.js draws the page. Add `engine=pixi` to have it drawn by PixiJS, `engine=babylon` for Babylon.js or `engine=playcanvas` for PlayCanvas. Chrome and browsers built like it on computers show a switch for that, and so do all browsers on iPhones and iPads, and Safari. Elsewhere three.js draws, also for a link with another engine: on Android phones PixiJS is too slow and the others were not tried, and Firefox was not tried with any of them. To test such a device all the same, add `try` as well: `?engine=pixi&try`. On devices of Apple the other engines start with WebGL 2, as PixiJS often loses the graphics card with WebGPU there.
 
-If another engine fails, the page starts again on the same island: first once more with the same engine, as Safari may refuse the graphics card to a page that follows another one, and then with three.js. After WebGPU it goes on with `renderer=webgl`.
+If another engine fails, the page starts again on the same island: up to twice with the same engine, as Safari may take the graphics card away while an island starts, and then with three.js. After WebGPU it goes on with `renderer=webgl`.
 
 The address only holds what somebody chose. Links from before, with `pixi`, `webgpu` or `webgl` alone, still work, and are written the new way when the page opens.
 
