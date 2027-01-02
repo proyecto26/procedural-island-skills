@@ -151,13 +151,16 @@ export function clock(seconds) {
   last = seconds; return seconds - began;
 }
 
-/** A value that shaders read and that stays the same while one picture is drawn. Set its `value`. */
+/**
+ * A value that shaders read and that stays the same while one picture is drawn. Set its `value`.
+ * A material has the values of its own in `userData.values`, by name, for a renderer that is not of three.js and has to hand them over itself.
+ */
 export const shared = (value) => uniform(value).setGroup(renderGroup);
 /**
  * What every material of a world reads each frame. uTime: seconds, from `clock`. uClouds x, y: how far the clouds have moved; z: how dark their shadow is.
  * uThin: 1 while the pipeline draws the scene. Blades then leave a mark in the alpha channel, for lamps light both sides of them, and leaves get soft edges.
  */
-export const SHARED = { uTime: shared(0), uNight: shared(0), uClouds: shared(new THREE.Vector3(0, 0, 0.42)), uThin: shared(0), uInside: shared(0) };
+export const SHARED = { uTime: shared(0), uNight: shared(0), uClouds: shared(new THREE.Vector3(0, 0, 0.42)), uThin: shared(0), uInside: shared(0), uWind: shared(1) };
 
 /** Layered noise in 0..1. One unit of p is about one blob. `fbm2` gives two at once. */
 export const fbm2 = (p) => texture(details().detail, p.mul(1 / CELLS)).rg;

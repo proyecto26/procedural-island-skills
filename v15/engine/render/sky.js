@@ -70,24 +70,28 @@ export function cloudy(sky, d) {
   return { color: c, hidden };
 }
 
+/** What one sees of the sky along `way`: air, clouds, the sun or the moon, and stars. `sky` comes from `airUniforms`. */
+const skyAlong = (sky, way) => Fn(() => {
+  const { uSunDir, uSunColor } = sky, { uNight, uTime } = SHARED;
+  const d = normalize(way).toVar(), { color, hidden } = cloudy(sky, d), sun = max(dot(d, uSunDir), 0).toVar(), clear = hidden.oneMinus().toVar();
+  If(uNight.greaterThan(0.05), () => {
+    // Stars: a few cells of a fine grid around the viewer hold one, each with its own brightness and flicker.
+    const a = abs(d), g = select(a.y.greaterThan(max(a.x, a.z)), d.xz.div(a.y), select(a.x.greaterThan(a.z), d.yz.div(a.x).add(9), d.xy.div(a.z).add(19))).mul(90).toVar(), cell = floor(g).toVar();
+    const h = islandHash(cell), k = islandHash(cell.add(31)), spot = length(fract(g).sub(0.5).sub(vec2(k, fract(k.mul(17))).sub(0.5).mul(0.6)));
+    color.addAssign(vec3(0.9, 0.95, 1.1).mul(step(0.965, h)).mul(ebb(0.16, 0, spot)).mul(k.mul(k).mul(1.4).add(0.35)).mul(sin(uTime.mul(k.mul(3).add(1)).add(h.mul(90))).mul(0.25).add(0.75)).mul(smoothstep(0.4, 1, uNight)).mul(smoothstep(0.02, 0.3, d.y)).mul(clear));
+    // The moon, with its darker seas.
+    const disc = smoothstep(0.99955, 0.99968, sun); color.assign(mix(color, vec3(1.5, 1.5, 1.4).mul(fbm(d.xy.mul(90)).mul(0.5).add(0.7)), disc.mul(smoothstep(0.7, 1, uNight)).mul(clear)));
+    color.addAssign(uSunColor.mul(pow(sun, 90)).mul(0.16).mul(uNight));
+  });
+  return vec4(color.add(uSunColor.mul(smoothstep(0.99970, 0.99985, sun).mul(9).mul(clear).add(pow(sun, 700).mul(0.9)).add(pow(sun, 14).mul(0.16))).mul(uNight.oneMinus())), 1);
+})();
+
 export function createSky(atmosphere) {
-  const sky = airUniforms(atmosphere), { uSunDir, uSunColor } = sky, { uNight, uTime } = SHARED, material = new THREE.NodeMaterial();
-  Object.assign(material, { side: THREE.BackSide, depthWrite: false, fog: false });
+  const sky = airUniforms(atmosphere), material = new THREE.NodeMaterial();
+  Object.assign(material, { side: THREE.BackSide, depthWrite: false, fog: false }); material.userData.values = sky;
   // Drawn around the camera and as far away as the depth buffer goes.
   material.vertexNode = cameraProjectionMatrix.mul(vec4(mat3(cameraViewMatrix).mul(positionGeometry), 1)).xyww;
-  material.fragmentNode = Fn(() => {
-    const d = normalize(positionGeometry).toVar(), { color, hidden } = cloudy(sky, d), sun = max(dot(d, uSunDir), 0).toVar(), clear = hidden.oneMinus().toVar();
-    If(uNight.greaterThan(0.05), () => {
-      // Stars: a few cells of a fine grid around the viewer hold one, each with its own brightness and flicker.
-      const a = abs(d), g = select(a.y.greaterThan(max(a.x, a.z)), d.xz.div(a.y), select(a.x.greaterThan(a.z), d.yz.div(a.x).add(9), d.xy.div(a.z).add(19))).mul(90).toVar(), cell = floor(g).toVar();
-      const h = islandHash(cell), k = islandHash(cell.add(31)), spot = length(fract(g).sub(0.5).sub(vec2(k, fract(k.mul(17))).sub(0.5).mul(0.6)));
-      color.addAssign(vec3(0.9, 0.95, 1.1).mul(step(0.965, h)).mul(ebb(0.16, 0, spot)).mul(k.mul(k).mul(1.4).add(0.35)).mul(sin(uTime.mul(k.mul(3).add(1)).add(h.mul(90))).mul(0.25).add(0.75)).mul(smoothstep(0.4, 1, uNight)).mul(smoothstep(0.02, 0.3, d.y)).mul(clear));
-      // The moon, with its darker seas.
-      const disc = smoothstep(0.99955, 0.99968, sun); color.assign(mix(color, vec3(1.5, 1.5, 1.4).mul(fbm(d.xy.mul(90)).mul(0.5).add(0.7)), disc.mul(smoothstep(0.7, 1, uNight)).mul(clear)));
-      color.addAssign(uSunColor.mul(pow(sun, 90)).mul(0.16).mul(uNight));
-    });
-    return vec4(color.add(uSunColor.mul(smoothstep(0.99970, 0.99985, sun).mul(9).mul(clear).add(pow(sun, 700).mul(0.9)).add(pow(sun, 14).mul(0.16))).mul(uNight.oneMinus())), 1);
-  })();
+  material.fragmentNode = skyAlong(sky, positionGeometry);
   const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 3), material);
   mesh.name = 'sky'; mesh.renderOrder = 3; mesh.frustumCulled = false; // last: what stands in front of it is not coloured twice
   return { mesh, update(time) { const now = clock(time); SHARED.uTime.value = now; SHARED.uClouds.value.x = now * 0.00035; SHARED.uClouds.value.y = now * 0.00021; }, dispose() { mesh.removeFromParent(); mesh.geometry.dispose(); material.dispose(); } };
@@ -95,21 +99,34 @@ export function createSky(atmosphere) {
 
 /**
  * Light that comes from everywhere but the sun: a softer sky above and warm light bounced off the ground below.
- * With the plain sky alone, everything in the shade turns blue. Its `texture` goes to `scene.environment`. Call `update` after a change of hour.
+ * With the plain sky alone, everything in the shade turns blue. This holds its colours, without a renderer: `air` is the state of the softer sky,
+ * and `along(way)` a node with its colour. Below the horizon it is `ground(down)`, for `down` from 0 to 1. Call `update` after a change of hour.
  */
-export function createEnvironment(renderer, atmosphere, ground = '#6f6a4c') {
-  const soft = { ...atmosphere, top: new THREE.Color(), horizon: new THREE.Color() }, sky = createSky(soft), generator = new THREE.PMREMGenerator(renderer);
+export function createSurroundings(atmosphere, ground = '#6f6a4c') {
+  const near = new THREE.Color(), far = new THREE.Color(), tint = new THREE.Color(), gray = new THREE.Color('#c9c8c0'), dusk = new THREE.Color('#33415f'), air = { ...atmosphere, top: new THREE.Color(), horizon: new THREE.Color() }, values = airUniforms(air);
+  const view = {
+    air, values, along: (way) => skyAlong(values, way),
+    ground: (down, to = tint) => to.copy(far).lerp(near, THREE.MathUtils.smoothstep(down, 0, 0.28)),
+    update() {
+      const { night } = atmosphere; air.top.copy(atmosphere.top).lerp(tint.copy(gray).lerp(dusk, night), 0.5); air.horizon.copy(atmosphere.horizon).lerp(atmosphere.glow, 0.4);
+      near.set(ground).multiplyScalar(1 - night * 0.85); far.copy(air.horizon).multiplyScalar(0.7); return view;
+    },
+  };
+  return view.update();
+}
+
+/** The same light as a map for three.js. Its `texture` goes to `scene.environment`; `scene` is what it shows. Call `update` after a change of hour. */
+export function createEnvironment(renderer, atmosphere, ground) {
+  const soft = createSurroundings(atmosphere, ground), sky = createSky(soft.air), generator = new THREE.PMREMGenerator(renderer), tint = new THREE.Color();
   // The lower half: ground that fades into the haze, or windows would mirror a hard line where it meets the sky.
   const below = new THREE.SphereGeometry(800, 24, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), { position } = below.attributes, colors = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
   const floor = new THREE.Mesh(below.setAttribute('color', colors), new THREE.MeshBasicNodeMaterial({ vertexColors: true, side: THREE.BackSide })), around = new THREE.Scene().add(sky.mesh, floor);
-  const near = new THREE.Color(), far = new THREE.Color(), tint = new THREE.Color(), gray = new THREE.Color('#c9c8c0'), dusk = new THREE.Color('#33415f');
   let target = null;
   const view = {
+    scene: around,
     get texture() { return target.texture; },
     update() {
-      const { night } = atmosphere; soft.top.copy(atmosphere.top).lerp(tint.copy(gray).lerp(dusk, night), 0.5); soft.horizon.copy(atmosphere.horizon).lerp(atmosphere.glow, 0.4);
-      near.set(ground).multiplyScalar(1 - night * 0.85); far.copy(soft.horizon).multiplyScalar(0.7);
-      for (let i = 0; i < position.count; i++) tint.copy(far).lerp(near, THREE.MathUtils.smoothstep(-position.getY(i) / 800, 0, 0.28)).toArray(colors.array, i * 3);
+      soft.update(); for (let i = 0; i < position.count; i++) soft.ground(-position.getY(i) / 800, tint).toArray(colors.array, i * 3);
       colors.needsUpdate = true; target = borrow(renderer, () => generator.fromScene(around, 0, 0.1, 2000, { renderTarget: target }));
       return view;
     },

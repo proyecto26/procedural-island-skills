@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, cos, Discard, dot, exp, float, floor, Fn, fract, If, length, max, min, mix, normalize, positionGeometry, pow, sin, smoothstep, sqrt, step, varying, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, Discard, dot, exp, float, floor, Fn, fract, If, length, max, min, mix, normalize, positionGeometry, pow, sin, smoothstep, sqrt, step, varying, varyingProperty, vec2, vec3, vec4 } from 'three/tsl';
 import { stream } from '../core/random.js';
 import { placeOn, whaleAt, whaleEvents } from '../world/whale.js';
 import { cloudShade, fbmWith, grainOf, shared } from './detail.js';
@@ -58,9 +58,10 @@ const source = attribute('source', 'vec4'), way = attribute('way', 'vec4'), look
 /** What it hands to its pixels: where they are on its square, there in metres, and in the world. */
 const at = varying(positionGeometry.xy), kind = varying(sort), metres = varyingProperty('vec2', 'vMetres'), place = varyingProperty('vec3', 'vPlace');
 
+/** Where each corner of a puff lies in the world. A puff that is not in the air has all of them in one place, so nothing of it is drawn. */
 function spraySquare(now) {
   return Fn(() => {
-    const seconds = now.sub(source.w).toVar(), age = seconds.div(max(way.w, 0.01)).toVar(), corner = vec4(2, 2, 2, 1).toVar(); metres.assign(vec2(0)); place.assign(vec3(0));
+    const seconds = now.sub(source.w).toVar(), age = seconds.div(max(way.w, 0.01)).toVar(), corner = vec3(0).toVar(); metres.assign(vec2(0)); place.assign(vec3(0));
     If(seconds.greaterThanEqual(0).and(age.lessThanEqual(1)).and(sort.y.greaterThan(0)), () => {
       // Pulled down by its weight, held by the air, and mist is taken along by the wind.
       const end = vec3(0.8, 0, 0.55).mul(0.9).mul(sort.x.oneMinus()).sub(vec3(0, look.w.div(look.z), 0)).toVar(), left = exp(look.z.mul(seconds).negate()).toVar();
@@ -68,8 +69,9 @@ function spraySquare(now) {
       const size = mix(look.x, look.y, age.oneMinus().mul(age.oneMinus()).oneMinus()).toVar(), turn = sort.z.add(seconds.mul(0.25).mul(fract(sort.z).sub(0.5))).toVar();
       // Water is drawn out along the way it flies.
       const along = cameraViewMatrix.mul(vec4(speed, 0)).xy.toVar(), axis = mix(vec2(cos(turn), sin(turn)), along.div(max(length(along), 0.01)), step(0.5, sort.x)).toVar(), off = positionGeometry.xy.mul(size).mul(vec2(sort.x.mul(min(length(along).mul(0.12), 0.9)).add(1), 1)).toVar();
-      const shift = vec4(axis.mul(off.x).add(vec2(axis.y.negate(), axis.x).mul(off.y)), 0, 0).toVar(); metres.assign(positionGeometry.xy.mul(size)); place.assign(to.add(cameraWorldMatrix.mul(shift).xyz));
-      corner.assign(cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(to, 1)).add(shift)));
+      const shift = axis.mul(off.x).add(vec2(axis.y.negate(), axis.x).mul(off.y)).toVar(), v = cameraViewMatrix; metres.assign(positionGeometry.xy.mul(size));
+      // The rows of the view matrix are the right and the up of the camera.
+      place.assign(to.add(vec3(v[0].x, v[1].x, v[2].x).mul(shift.x)).add(vec3(v[0].y, v[1].y, v[2].y).mul(shift.y))); corner.assign(place);
     });
     return corner;
   })();
@@ -103,7 +105,8 @@ export function createSpray(whale, atmosphere) {
   const geometry = new THREE.InstancedBufferGeometry(), list = (size) => new THREE.InstancedBufferAttribute(new Float32Array(ALL * size), size).setUsage(THREE.DynamicDrawUsage), source = list(4), way = list(4), look = list(4), sort = list(3), shown = {}; let born = 0;
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); geometry.setIndex([0, 1, 2, 1, 3, 2]); geometry.instanceCount = ALL;
   Object.entries({ source, way, look, sort }).forEach(([name, a]) => geometry.setAttribute(name, a));
-  const uNow = shared(0), uStrength = shared(1), uAmbient = shared(1), material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, vertexNode: spraySquare(uNow), fragmentNode: sprayLook(uNow, airUniforms(atmosphere), uStrength, uAmbient) });
+  const uNow = shared(0), uStrength = shared(1), uAmbient = shared(1), sky = airUniforms(atmosphere), shape = spraySquare(uNow), material = Object.assign(new THREE.NodeMaterial(), { transparent: true, depthWrite: false, fog: false, vertexNode: cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(shape, 1))), fragmentNode: sprayLook(uNow, sky, uStrength, uAmbient) });
+  Object.assign(material.userData, { shape, values: { ...sky, uNow, uStrength, uAmbient } });
   const mesh = Object.assign(new THREE.Mesh(geometry, material), { name: 'spray', frustumCulled: false, visible: false, renderOrder: 3 });
 
   /** Writes down where every puff of an event begins. Times count from `born`, or a clock that has run for days would be too coarse for them. */

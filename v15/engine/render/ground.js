@@ -177,7 +177,7 @@ function groundMaterial(world) {
     c.mulAssign(exp(min(below, 0).mul(vec3(0.42, 0.13, 0.10))));
     diffuseColor.rgb.assign(max(c, 0)); relief.assign(h); rough.assign(mix(0.96, 0.32, wetness));
   } });
-  return Object.assign(material, { roughnessNode: rough, normalNode: bumped(relief, even) });
+  return Object.assign(material, { roughnessNode: rough, normalNode: bumped(relief, even), userData: { values: { uSand: sand, uSoil: bareSoil, uGrass: grass, uMeadow: meadow, uCliff: cliff, uRock: rock, uWhite: white, uSnow } } });
 }
 
 export function createGround(world) {

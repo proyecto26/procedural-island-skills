@@ -42,7 +42,7 @@ const AO = (samples, { at, facing }, { color, texel, scale }) => Fn(() => {
 })();
 
 /** r: how much sunlit mist lies between the camera and each point. g: how far the point is. */
-const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken } }) => Fn(() => {
+const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken, reached: open } }) => Fn(() => {
   const v = at(screenUV).toVar(), lit = float(0).toVar();
   if (steps) If(taken.greaterThan(0.5), () => {
     const far = min(length(v), 150).toVar(), dir = camera.mul(vec4(normalize(v), 0)).xyz.toVar(), jitter = interleavedGradientNoise(screenCoordinate).toVar(), last = float(0).toVar();
@@ -50,8 +50,8 @@ const MIST = (steps, { at }, { camera, eye, sun: { depth, view, taken } }) => Fn
       const end = far.mul(pow(float(i).add(1).div(steps), 1.5)).toVar(), p = eye.add(dir.mul(mix(last, end, jitter))).toVar();
       // Mist gathers low and drifts in banks. The sun reaches it only where nothing stands in between.
       const mist = exp(max(p.y, 0).mul(-0.075)).mul(smoothstep(0.38, 0.72, fbm(p.xz.mul(0.05).add(SHARED.uClouds.xy.mul(60)).add(p.y.mul(0.04)))).mul(1.5).add(0.25));
-      const s = view.mul(vec4(p, 1)).xyz.toVar(), inside = step(abs(s.xy.sub(0.5)), vec2(0.5)), reached = step(s.z.sub(0.0012), read(depth, s.xy).r);
-      lit.addAssign(mix(1, reached, inside.x.mul(inside.y)).mul(mist).mul(end.sub(last))); last.assign(end);
+      const seen = () => { const s = view.mul(vec4(p, 1)).xyz.toVar(), inside = step(abs(s.xy.sub(0.5)), vec2(0.5)), reached = step(s.z.sub(0.0012), read(depth, s.xy).r); return mix(1, reached, inside.x.mul(inside.y)); };
+      lit.addAssign((open ? open(p) : seen()).mul(mist).mul(end.sub(last))); last.assign(end);
     });
     lit.mulAssign(cloudShade(eye.add(dir.mul(far.mul(0.5)))));
   });
@@ -68,11 +68,14 @@ const BLUR = (map, far, away) => Fn(() => {
 /** The scene without water, with its distance from the camera beside the colour. Water bends and mirrors this. */
 const BEHIND = ({ at }, { color }) => vec4(clamp(read(color, screenUV).rgb, 0, 1000), min(at(screenUV).z.negate(), 60000));
 
-/** Adds what the picture of the scene lacks: shade in corners, light thrown between surfaces, up to `lamps` lamps, haze and shafts of sun. */
-const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, texel, lamps, burning, strength, density, shafts }) => Fn(() => {
+/**
+ * Adds what the picture of the scene lacks: shade in corners, light thrown between surfaces, up to `lamps` lamps, haze and shafts of sun.
+ * The alpha of `color` tells what a thing is: 0.5 for blades, 2 for the inside of a room. A renderer that keeps no alpha gives `mark`, a picture with half of that in its red.
+ */
+const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, texel, lamps, burning, strength, density, shafts, mark }) => Fn(() => {
   // A smoothed pixel on the horizon holds sea and sky, but its depth may be that of the sky alone. Without the haze of what lies under it, it would be a dark line.
   const spot = select(read(depth, screenUV).r.lessThan(1), screenUV, screenUV.add(vec2(0, texel.y))).toVar(), solid = read(depth, spot).r.lessThan(1).toVar(), v = at(spot).toVar();
-  const { uNight, uInside } = SHARED, seen = read(color, screenUV).toVar(), c = clamp(seen.rgb, 0, 1000).toVar(), thin = clamp(sub(2, seen.a.mul(2)), 0, 1).toVar();
+  const { uNight, uInside } = SHARED, seen = read(color, screenUV).toVar(), c = clamp(seen.rgb, 0, 1000).toVar(), kind = (mark ? read(mark, screenUV).r.mul(2) : seen.a).toVar(), thin = clamp(sub(2, kind.mul(2)), 0, 1).toVar();
   const dir = camera.mul(vec4(normalize(v), 0)).xyz.toVar(), place = camera.mul(vec4(v, 1)).xyz.toVar(), dist = length(v).toVar();
   If(solid, () => {
     const around = read(open, screenUV).toVar(), ao = around.a, hue = c.div(max(c.r, max(c.g, c.b)).add(mix(0.05, 0.012, thin))).toVar();
@@ -80,7 +83,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
     c.mulAssign(mix(mix(vec3(ao), vec3(1), vec3(0.17, 0.07, 0.05).mul(ao.oneMinus())), vec3(1), smoothstep(0.35, 1.6, luminance(c)).mul(0.5)));
     c.addAssign(around.rgb.mul(hue).mul(1.15));
     // Surfaces in rooms have an alpha of 2. They have lamps of their own, and walls between them and these.
-    If(uNight.greaterThan(0.1).and(seen.a.lessThan(1.5)), () => {
+    If(uNight.greaterThan(0.1).and(kind.lessThan(1.5)), () => {
       const n = camera.mul(vec4(facing(v, texel), 0)).xyz.toVar();
       Loop({ start: int(0), end: burning, type: 'int', condition: '<' }, ({ i }) => {
         const lamp = lamps.element(i).toVar(), to = lamp.xyz.sub(place).toVar(), d2 = dot(to, to).toVar(), reach2 = lamp.w.mul(lamp.w).toVar();
@@ -95,7 +98,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
   const toward = pow(max(dot(dir, sky.uSunDir).mul(0.5).add(0.5), 0), 7);
   c.addAssign(sky.uSunColor.mul(read(mist, screenUV).r).mul(shafts).mul(strength).mul(toward.mul(0.95).add(0.12)));
   // A halo around each lamp: the light it leaves in the air on the way to the eye. The walls of a room are in front of all of it.
-  If(uNight.greaterThan(0.1).and(seen.a.lessThan(1.5).or(uInside.lessThan(0.5))), () => {
+  If(uNight.greaterThan(0.1).and(kind.lessThan(1.5).or(uInside.lessThan(0.5))), () => {
     Loop({ start: int(0), end: burning, type: 'int', condition: '<' }, ({ i }) => {
       const to = lamps.element(i).xyz.sub(eye).toVar(), t = clamp(dot(to, dir), 0, dist).toVar(), gap = to.sub(dir.mul(t)).toVar();
       c.addAssign(vec3(1, 0.55, 0.22).mul(uNight.mul(0.045)).div(dot(gap, gap).mul(1.6).add(0.05)).mul(ebb(9, 0, length(gap))).mul(smoothstep(0, 4, t)).mul(step(length(to).sub(0.6), dist)));
@@ -106,7 +109,7 @@ const LIGHT = ({ at, facing }, sky, { color, depth, open, mist, camera, eye, tex
 })();
 
 /** Depth of field, bloom, a touch of sharpening, tone mapping and grading. */
-const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
+const FINAL = ({ map, mist, glow, focus, blur, texel, exposure = toneMappingExposure }) => Fn(() => {
   const { uNight, uInside } = SHARED, coc = (d) => clamp(abs(d.sub(focus)).div(d).sub(0.18), 0, 1).mul(blur);
   const c = read(map, screenUV).rgb.toVar(), depth = read(mist, screenUV).g.toVar(), size = coc(depth).toVar();
   If(blur.greaterThan(0), () => {
@@ -124,7 +127,7 @@ const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
     c.assign(max(c.add(clamp(c.sub(soft).mul(0.45), c.mul(-0.25), c.mul(0.25))), 0));
   });
   if (glow) c.addAssign(glow.rgb);
-  const g = agxToneMapping(c, toneMappingExposure).toVar(), luma = luminance(g).toVar();
+  const g = agxToneMapping(c, exposure).toVar(), luma = luminance(g).toVar();
   // More contrast and colour than AgX leaves, cool in the shadows and warm in the lights. Less contrast after dark, or the shadows would be black.
   g.assign(pow(max(mix(vec3(luma), g, 1.2), 0), vec3(mix(1.54, 1.32, uNight))).mul(mix(1.92, 1.62, uNight)));
   // Eyes that are used to the dark see deep blue in it, not black.
@@ -136,6 +139,9 @@ const FINAL = ({ map, mist, glow, focus, blur, texel }) => Fn(() => {
   // Half a step of noise hides the bands of an 8-bit sky.
   return vec4(sRGBTransferOETF(g).add(interleavedGradientNoise(screenCoordinate).sub(0.5).div(255)), 1);
 })();
+
+/** The passes themselves, for a renderer that has pictures and shadows of its own. `sun` in MIST may then be { taken, reached }: a function that gives 1 where the sun reaches a place. */
+export const PASSES = { sightOf, AO, MIST, BLUR, LIGHT, FINAL };
 
 export const QUALITY = {
   low: { pixelRatio: 1, samples: 0, ao: 6, mirror: 0, mist: 0, bloom: false, blur: 0, shadow: 1024, lamps: 8 },
@@ -175,8 +181,9 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio));
   const half = { type: THREE.HalfFloatType }, plain = { ...half, depthBuffer: false }, target = (options) => new THREE.RenderTarget(1, 1, options);
   // A renderer that the game has made may run on a device with only a part of WebGPU. That cannot smooth an HDR picture.
-  const scene = target({ ...half, samples: renderer.backend?.compatibilityMode ? 0 : q.samples, depthTexture: new THREE.DepthTexture(1, 1) }), lit = target(plain), behind = target(plain), surface = new THREE.Scene();
-  const [aoA, aoB, mistA, mistB] = [0, 1, 2, 3].map(() => target(plain)), spot = target({ depthBuffer: false });
+  const scene = target({ ...half, samples: renderer.backend?.compatibilityMode ? 0 : q.samples, depthTexture: new THREE.DepthTexture(1, 1) }), lit = target(plain), surface = new THREE.Scene();
+  // The sea looks at the picture without it before anything else is written there, and blurs follow one another, so each of these two serves twice.
+  const behind = lit, [aoA, mistA, spare] = [0, 1, 2].map(() => target(plain)), spot = target({ depthBuffer: false });
   // What the sun sees of the world, for the shafts of light.
   const sunSize = q.mist ? q.shadow / 2 : 1, sunSees = new THREE.RenderTarget(sunSize, sunSize, { count: 0, depthTexture: new THREE.DepthTexture(sunSize, sunSize) });
   const sunEye = new THREE.OrthographicCamera(), takenFrom = new THREE.Vector3(), stage = new THREE.Scene(), flat = new THREE.NodeMaterial();
@@ -187,7 +194,7 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
   const inverse = number(new THREE.Matrix4()), camera = number(new THREE.Matrix4()), cameraAt = number(new THREE.Vector3()), scale = number(1), sunView = number(new THREE.Matrix4()), taken = number(0), strength = number(1), sun = { depth: sunSees.depthTexture, view: sunView, taken };
   const density = number(0.00075), shafts = number(0.0008), focus = number(20), blurred = number(q.blur), seen = sightOf(scene.depthTexture, inverse), color = scene.texture, view = { camera, eye: cameraAt };
   const copy = pass(BEHIND(seen, { color })), ao = pass(AO(q.ao, seen, { color, texel: aoTexel, scale })), mist = pass(MIST(q.mist, seen, { ...view, sun }));
-  const blurs = [[aoA, aoB, 1, 0, mistA], [aoB, aoA, 0, 1, mistA], ...(q.mist ? [[mistA, mistB, 1, 0, mistA], [mistB, mistA, 0, 1, mistB]] : [])].map(([from, to, x, y, far]) => [pass(BLUR(from.texture, far.texture, aoTexel.mul(vec2(x, y)))), to]);
+  const blurs = [[aoA, spare, 1, 0, mistA], [spare, aoA, 0, 1, mistA], ...(q.mist ? [[mistA, spare, 1, 0, mistA], [spare, mistA, 0, 1, spare]] : [])].map(([from, to, x, y, far]) => [pass(BLUR(from.texture, far.texture, aoTexel.mul(vec2(x, y)))), to]);
   const light = pass(LIGHT(seen, sky, { color, depth: scene.depthTexture, open: aoA.texture, mist: mistA.texture, ...view, texel, lamps: uniformArray(lamps), burning, strength, density, shafts }));
   const bloom = q.bloom && bloomOf(texture(lit.texture), 0.077, 0.6, 1), final = pass(FINAL({ map: lit.texture, mist: mistA.texture, glow: bloom, focus, blur: blurred, texel }));
   const draw = (quad, to) => { renderer.setRenderTarget(to); renderer.render(quad, quad.camera); };
@@ -219,12 +226,12 @@ export function createPipeline(renderer, { atmosphere, quality = 'high' }) {
     setSize(width, height) {
       renderer.setSize(width, height);
       const { x: W, y: H } = renderer.getDrawingBufferSize(new THREE.Vector2());
-      for (const t of [scene, lit, behind]) t.setSize(W, H);
-      for (const t of [aoA, aoB, mistA, mistB]) t.setSize(W >> 1, H >> 1);
+      for (const t of [scene, lit]) t.setSize(W, H);
+      for (const t of [aoA, mistA, spare]) t.setSize(W >> 1, H >> 1);
       texel.value.set(1 / W, 1 / H); aoTexel.value.set(2 / W, 2 / H);
     },
     dispose() {
-      for (const t of [scene, lit, behind, aoA, aoB, mistA, mistB, spot, sunSees]) t.dispose();
+      for (const t of [scene, lit, aoA, mistA, spare, spot, sunSees]) t.dispose();
       scene.depthTexture.dispose(); sunSees.depthTexture.dispose(); flat.dispose(); bloom && bloom.dispose();
       for (const quad of [copy, ao, mist, light, final, ...blurs.map(([quad]) => quad)]) quad.material.dispose();
     },

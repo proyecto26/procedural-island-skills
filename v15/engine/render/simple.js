@@ -20,7 +20,7 @@ export function withSimple(shape, simple) {
 
 /**
  * Draws a mesh with less detail the farther away it is. `levels` goes from near to far: { far, picture, shadow }, where the last
- * two say which part of its index to draw, as [first, count]. `far` is a distance for a lens of 90 degrees: longer ones see details
+ * two say which part of its index to draw, as [first, count]. A renderer that is not of three.js asks `userData.ranges(camera)` for them. `far` is a distance for a lens of 90 degrees: longer ones see details
  * from farther. Except while it is being drawn the mesh has its nearest level, which is what a Raycaster hits.
  */
 export function drawLevels(mesh, levels) {
@@ -32,7 +32,7 @@ export function drawLevels(mesh, levels) {
     const away = (eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(middle.copy(center).applyMatrix4(matrixWorld)) / metre - radius) / camera.projectionMatrix.elements[5];
     let level = near; for (const next of levels) if (away > next.far) level = next; return level;
   };
-  sphere(); use(near.picture);
+  sphere(); use(near.picture); mesh.userData.ranges = (camera) => { const { picture, shadow } = at(camera); return { picture, shadow }; };
   mesh.onBeforeRender = (_, scene, camera) => {
     if (shades(scene)) return use((viewer ? at(viewer) : near).shadow);
     if (!scene.overrideMaterial) viewer = camera;
@@ -50,11 +50,11 @@ export function drawSimply(mesh, { full, simple }, far = 16) { drawLevels(mesh, 
  * the camera and `projectionMatrix.elements[5]`, its lens.
  */
 export function byDistance(mesh, { full, simple }, far) {
-  const { geometry, count } = mesh, at = mesh.instanceMatrix.array.slice(), colors = mesh.instanceColor?.array.slice(), away = new Uint8Array(count), rest = new THREE.InstancedMesh(geometry, mesh.material, count), group = new THREE.Group();
+  const { geometry, count } = mesh, parts = { picture: full, shadow: simple }, plain = { picture: simple, shadow: simple }, at = mesh.instanceMatrix.array.slice(), colors = mesh.instanceColor?.array.slice(), away = new Uint8Array(count), rest = new THREE.InstancedMesh(geometry, mesh.material, count), group = new THREE.Group();
   if (colors) rest.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(colors.length), 3);
   mesh.computeBoundingSphere(); for (const k of ['boundingSphere', 'name', 'castShadow', 'receiveShadow']) rest[k] = mesh[k];
   // They share one shape. Whenever nothing is being drawn it shows the full one.
-  const use = (range) => geometry.setDrawRange(...range); use(full);
+  const use = (range) => geometry.setDrawRange(...range); use(full); mesh.userData.ranges = () => parts; rest.userData.ranges = () => plain;
   mesh.onBeforeRender = (_, scene) => use(shades(scene) ? simple : full); rest.onBeforeRender = () => use(simple); mesh.onAfterRender = rest.onAfterRender = () => use(full);
   const sort = () => {
     const n = [0, 0]; for (let i = 0; i < count; i++) { const to = away[i] ? rest : mesh, j = n[away[i]]++; to.instanceMatrix.array.set(at.subarray(i * 16, i * 16 + 16), j * 16); if (colors) to.instanceColor.array.set(colors.subarray(i * 3, i * 3 + 3), j * 3); }

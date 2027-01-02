@@ -158,6 +158,10 @@ const DETAIL = {
   fire({ shine, p }) { shine.assign(mix(vec3(1, 0.18, 0.02), vec3(1, 0.72, 0.22), fbm(vec2(p.x.mul(9), p.y.mul(5).sub(SHARED.uTime.mul(3.15))))).mul(SHARED.uNight.mul(2.2).add(1.4))); },
   leaf({ c, uv, rnd }) { c.mulAssign(rnd.mul(0.56).add(0.72).mul(fbm(uv.mul(9)).mul(0.4).add(0.8))); },
 };
+/** The names that `surface` knows. */
+export const SURFACES = Object.keys(DETAIL);
+/** How wide the edges of a surface are rounded, in metres. */
+export const bevelOf = (name) => BEVEL[name] ?? 0.008;
 const LOOK = {
   metal: { metalness: 0.75, roughness: 0.5 },
   glass: { metalness: 0, roughness: 0.06 },
@@ -173,15 +177,18 @@ const SHINES = ['glass', 'pane', 'glow', 'wick', 'fire'], SMOOTH = [...SHINES, '
 /** What a part hands from its corners to its pixels, in the words of DETAIL. `edges` are the distances to the three pairs of sides. */
 const on = Object.fromEntries([['p', 'vec3'], ['facing', 'vec3'], ['edges', 'vec3'], ['local', 'vec3'], ['rnd', 'float'], ['above', 'float']].map(([name, type]) => [name, varyingProperty(type, `vPart_${name}`)]));
 
+/** Trunks are painted along the numbers that their shapes bring. All other surfaces go by the place. */
+export const readsUv = (name) => name === 'bark' || name === 'birch';
+
 /** Rounds the edges of boxes by a fixed width, whatever their size, and notes for each corner where on its part it is. */
 const shapeOf = (name) => (builder) => {
   const copy = builder.object.isInstancedMesh && referenceAttribute('instanceMatrix', 'mat4'), [x, y, z, at] = copy ? [0, 1, 2, 3].map((i) => copy[i].xyz) : [], size = (copy ? vec3(length(x), length(y), length(z)) : vec3(1)).toVar();
-  const bevel = attribute('bevel', 'vec4'), box = bevel.w.greaterThan(0.5); positionLocal.subAssign(bevel.xyz.mul(min(vec3(BEVEL[name] ?? 0.008), size.mul(0.3))).div(size));
+  const bevel = attribute('bevel', 'vec4'), box = bevel.w.greaterThan(0.5); positionLocal.subAssign(bevel.xyz.mul(min(vec3(bevelOf(name)), size.mul(0.3))).div(size));
   // The grain of wood runs along the longest side.
   const grain = (v) => (copy && (name === 'wood' || name === 'board') ? select(size.y.greaterThan(max(size.x, size.z)), v.yxz, select(size.z.greaterThan(size.x), v.zyx, v)) : v);
   on.facing.assign(grain(select(box, normalLocal, normalize(normalLocal.div(size))))); on.edges.assign(select(box, sub(0.5, abs(positionLocal)).mul(size), vec3(1)));
   on.p.assign(grain(copy ? positionLocal.mul(size).add(vec3(dot(at, x), dot(at, y), dot(at, z)).div(size)) : positionLocal)); on.rnd.assign(copy ? fract(sin(dot(at, vec3(12.99, 78.23, 37.72))).mul(43758.55)) : 0.5);
-  on.local.assign(name === 'bark' || name === 'birch' ? vec3(attribute('uv', 'vec2'), 0) : positionLocal);
+  on.local.assign(readsUv(name) ? vec3(attribute('uv', 'vec2'), 0) : positionLocal);
   const height = copy ? copy.mul(vec4(positionLocal, 1)).y : positionLocal.y; on.above.assign(builder.hasGeometryAttribute('floorY') ? height.sub(attribute('floorY', 'float')) : height);
   // Three divides normals by the scale; a bevelled box keeps its corners round at any size.
   normalLocal.assign(select(box, normalLocal.mul(size), normalLocal));
@@ -228,19 +235,29 @@ const daylight = Fn(([p, n]) => {
 }, { p: 'vec3', n: 'vec3', return: 'float' });
 const flame = Fn(([at, p, n]) => { const v = at.xyz.sub(p).toVar(), d2 = dot(v, v).toVar(); return EMBER.mul(at.w).mul(max(dot(n, v).div(sqrt(d2.add(0.01))).mul(0.75).add(0.25), 0)).div(d2.add(0.4)); }, { at: 'vec4', p: 'vec3', n: 'vec3', return: 'vec3' });
 
+/**
+ * How a room changes the light at the place `p` with the normal `n`, both in the axes of the world. `out` is 1 on the street side of its door,
+ * `up` the way from which the sky lights a face, `day` what is left of the light from all around, and `glow` what fire and lamp add to a white thing.
+ * RoomLight uses it, and so can the material of another renderer: the values come from the `room` of the material that is drawn.
+ */
+export function roomShade(p, n) {
+  const { uNight, uInside, uTime: t } = SHARED, out = street(p).toVar(), inside = out.oneMinus();
+  const flicker = sin(t.mul(9)).mul(sin(t.mul(5.3).add(1))).mul(0.12).add(0.88), evening = smoothstep(0.1, 0.7, uNight).toVar();
+  // After dark a room has the light of its lamps, and hardly any of the blue outside.
+  const day = mix(vec3(0.42, 0.37, 0.31).mul(n.y.mul(0.18).oneMinus()).add(min(daylight(p, n).mul(2.7), 1)), vec3(1), out).mul(mix(vec3(1), vec3(0.6, 0.38, 0.2), evening.mul(inside)));
+  // Seen from the dark street, a room with a lamp in it is bright.
+  const glow = inside.mul(mix(evening.mul(2.2).add(1), 1, uInside)).mul(flame(here.fire, p, n).mul(flicker).add(flame(here.lamp, p, n).add(EMBER.mul(0.075)).mul(evening)));
+  // The light comes from the sky, whichever way a face looks: a ceiling does not see the grass outside.
+  return { out, up: normalize(mix(n.mul(0.35).add(vec3(0, 1, 0)), n, out)), day, glow };
+}
 /** Things in a room are lit by its windows, its fire and its lamp, not by the open sky. */
 class RoomLight extends WorldLight {
   indirect(builder) {
-    const { irradiance, reflectedLight: { indirectDiffuse, indirectSpecular } } = builder.context, { uNight, uInside, uTime: t } = SHARED, p = positionWorld, n = normalWorld, out = street(p).toVar(), inside = out.oneMinus();
-    // The light comes from the sky, whichever way a face looks: a ceiling does not see the grass outside.
-    if (builder.environmentNode) irradiance.assign(pmremTexture(builder.environmentNode.value, normalize(mix(n.mul(0.35).add(vec3(0, 1, 0)), n, out)), float(1)).mul(materialEnvIntensity).mul(Math.PI));
+    const { irradiance, reflectedLight: { indirectDiffuse, indirectSpecular } } = builder.context, shade = roomShade(positionWorld, normalWorld);
+    if (builder.environmentNode) irradiance.assign(pmremTexture(builder.environmentNode.value, shade.up, float(1)).mul(materialEnvIntensity).mul(Math.PI));
     super.indirect(builder);
-    const flicker = sin(t.mul(9)).mul(sin(t.mul(5.3).add(1))).mul(0.12).add(0.88), evening = smoothstep(0.1, 0.7, uNight).toVar();
-    // After dark a room has the light of its lamps, and hardly any of the blue outside.
-    const day = mix(vec3(0.42, 0.37, 0.31).mul(n.y.mul(0.18).oneMinus()).add(min(daylight(p, n).mul(2.7), 1)), vec3(1), out).mul(mix(vec3(1), vec3(0.6, 0.38, 0.2), evening.mul(inside))).toVar();
-    indirectDiffuse.mulAssign(day); indirectSpecular.mulAssign(day);
-    // Seen from the dark street, a room with a lamp in it is bright.
-    indirectDiffuse.addAssign(diffuseColor.rgb.mul(inside).mul(mix(evening.mul(2.2).add(1), 1, uInside)).mul(flame(here.fire, p, n).mul(flicker).add(flame(here.lamp, p, n).add(EMBER.mul(0.075)).mul(evening))));
+    const day = shade.day.toVar(); indirectDiffuse.mulAssign(day); indirectSpecular.mulAssign(day);
+    indirectDiffuse.addAssign(diffuseColor.rgb.mul(shade.glow));
   }
 }
 /** An alpha of 2 tells the pipeline to keep the lamps of the street out. */

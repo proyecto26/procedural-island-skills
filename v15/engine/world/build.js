@@ -10,9 +10,10 @@ import { createGround } from '../render/ground.js';
 import { createHorizon, disposeHorizon } from '../render/horizon.js';
 import { createPaving } from '../render/paving.js';
 import { disposePictures } from '../render/leaves.js';
+import { createDrift } from '../render/drift.js';
 import { createCover, createRocks } from '../render/plants.js';
 import { createTrees, disposeTrees } from '../render/trees.js';
-import { createFlames, createSmoke } from '../render/smoke.js';
+import { createFlames, createSmoke, disposeFlames } from '../render/smoke.js';
 import { createRiverGeometry } from '../render/water.js';
 import { createWhale } from '../render/whale.js';
 import { disposeSurfaces } from '../render/surfaces.js';
@@ -44,12 +45,13 @@ class Still extends THREE.Group {
 }
 
 /** Frees the shapes, materials and pictures that all worlds share. Only after the last world is disposed. */
-export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePictures(); disposeTrees(); disposeHorizon(); disposeDetails(); }
+export function disposeShared() { disposeShapes(); disposeSurfaces(); disposePictures(); disposeTrees(); disposeHorizon(); disposeFlames(); disposeDetails(); }
 
 /**
  * Turns world data into three.js objects. Call `update` every frame and `dispose` before building another.
  * `horizon: false` leaves out the distant mountains, for a game that brings its own, and `rooms: false` the insides of the
- * houses, for a game in which nobody goes in. `visitors` is a list of places { x, y, z }, where people's feet are: doors open for them.
+ * houses, for a game in which nobody goes in. `visitors` is a list of places { x, y, z }, where people's feet are: doors open for them. `wind` is 1 as usual, 0 when
+ * nothing moves, and at 2 or 3 trees and meadows toss and petals fly.
  */
 export function buildWorld(world, { atmosphere, horizon = true, rooms = true }) {
   const root = new THREE.Group(), still = new Still(), eye = new THREE.Vector3(), kit = new Kit(), r = stream(world.seed, 'fittings');
@@ -62,14 +64,14 @@ export function buildWorld(world, { atmosphere, horizon = true, rooms = true }) 
   const far = horizon && createHorizon(atmosphere, world.seed);
   root.add(still); still.add(ground.mesh, createPaving(world), kit.build(), trees.group, rocks.group, cover.group);
   const inside = rooms && createRooms(buildings, kit); if (inside) still.add(inside.group);
-  const smoke = createSmoke(kit.smoke, atmosphere); still.add(smoke.mesh, createFlames(kit.fires));
+  const smoke = createSmoke(kit.smoke, atmosphere); still.add(smoke.mesh, createFlames(kit.fires)); const drift = createDrift(world); still.add(drift.mesh);
   if (far) still.add(far.group);
   const whale = world.whale && createWhale(world.whale, atmosphere); if (whale) { root.add(whale.group); whale.update(0); }
   root.updateMatrixWorld(true);
   const river = world.river && createRiverGeometry(world);
   const view = {
-    root, river, whale, groundMap: ground.map, parts: kit.count, lights: kit.lights, visitors: [], rooms: inside ? inside.rooms : [],
-    update(time, camera, density) { SHARED.uTime.value = clock(time); cover.update(camera, density); camera.getWorldPosition(eye); for (const part of apart) part.update(eye, camera.projectionMatrix.elements[5]); smoke.update(); far && far.update(); if (inside) inside.update(time, camera, view.visitors); else SHARED.uInside.value = 0; whale && whale.update(time); },
+    root, river, whale, groundMap: ground.map, parts: kit.count, lights: kit.lights, visitors: [], wind: 1, rooms: inside ? inside.rooms : [],
+    update(time, camera, density) { SHARED.uTime.value = clock(time); SHARED.uWind.value = view.wind; drift.update(view.wind); cover.update(camera, density); camera.getWorldPosition(eye); for (const part of apart) part.update(eye, camera.projectionMatrix.elements[5]); smoke.update(); far && far.update(); if (inside) inside.update(time, camera, view.visitors); else SHARED.uInside.value = 0; whale && whale.update(time); },
     dispose() { root.removeFromParent(); root.clear(); ground.map.dispose(); river?.dispose(); inside && inside.dispose(); whale && whale.dispose();
       // Shapes and surfaces marked `shared` serve every world. The rest belongs to this one, but for what the game has added.
       const owned = new Set(cover.owned);
